@@ -4,5 +4,6 @@ All notable changes to `subvocal` are documented in this file.
 
 ## [Unreleased]
 ### Added
+- Day 1 core: `src/schemas.py` (frozen dataclass domain model — tenants, devices, wearers, EMG capture sessions with electrode channel layouts, hash-referenced signal windows, decoded utterances, decoder reports tagged `synthetic|laboratory|pilot|production`) and `src/export.py` (deterministic canonical-JSON tenant export with per-record SHA-256 checksums, tenant-isolation enforcement, tamper detection on parse). 23 contract tests. See `docs/adr/002-day1-schemas-and-portable-exports.md`.
 - Build-ready repository scaffolding: `pyproject.toml`, `CONTRIBUTING.md`, `CHANGELOG.md`, `Dockerfile`, `.dockerignore`, `.github/workflows/ci.yml`, `docs/adr/`, and unit-tested `src/core.py`.
 - Full governance & moat pack (`README.md`, `PROJECT_SPEC.md`, `TASKS.md`, `docs/MOAT.md`, `docs/THREAT_MODEL.md`, `docs/strategy/moat_register.yaml`, and `docs/word/subvocal-build-spec.docx`).

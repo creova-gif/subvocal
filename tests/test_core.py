@@ -1,6 +1,7 @@
 """Baseline contract & governance tests for subvocal."""
-from pathlib import Path
 import unittest
+from pathlib import Path
+
 from src.core import get_manifest, verify_governance_files
 
 
