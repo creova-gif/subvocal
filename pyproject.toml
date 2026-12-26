@@ -14,6 +14,9 @@ authors = [{ name = "Justin Mafie" }]
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.6", "mypy>=1.11"]
 
+[tool.setuptools]
+packages = ["src", "benchmarks", "evals", "ee"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
