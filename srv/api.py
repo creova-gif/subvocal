@@ -34,7 +34,7 @@ from ee.license import (
     verify_license,
 )
 from ee.packs import LanguagePack, install_pack
-from src.audit import AuditEvent
+from src.audit import GENESIS_DIGEST, AuditEvent
 from src.engine import DecodeHypothesis, Engine, EngineError
 from src.schemas import (
     CommandKind,
@@ -367,6 +367,33 @@ class _App:
             "report_id": report_id,
         }
 
+    def audit_verify(self, tenant_id: str | None) -> dict[str, Any]:
+        """Partner-facing chain check (ADR-016). Returns the tenant's
+        own events verbatim — digest + prev_digest included — so a
+        partner can re-walk the hashes client-side and prove their
+        slice was not tampered with. The global head is a
+        notarizable anchor: pinning it externally binds the entire
+        shared chain. The server re-verifies the full chain and
+        reports the verdict alongside."""
+        events = self.engine.audit
+        head = events.head
+        return {
+            "type": "AuditVerify",
+            "verified": events.verify(),
+            "chain_length": len(events),
+            "genesis": GENESIS_DIGEST,
+            "head": (
+                {"seq": head.seq, "at": head.at, "digest": head.digest}
+                if head
+                else None
+            ),
+            "events": [
+                e.body() | {"digest": e.digest}
+                for e in events
+                if tenant_id is None or e.tenant_id == tenant_id
+            ],
+        }
+
     def public_proof(self, token: str) -> dict[str, Any]:
         try:
             report_id = verify_share_token(token, self.secret or "")
@@ -623,6 +650,13 @@ def _routes(
             raise ApiError(404, f"unknown session {sid}")
         _resource_scoped(caller, s.tenant_id)
         return 200, to_dict(s)
+    if method == "GET" and path == "/v1/reports":
+        return 200, {
+            "reports": [
+                to_dict(r)
+                for r in _tenant_filter(caller, app.engine.reports.values())
+            ]
+        }
     if method == "GET" and path.startswith("/v1/reports/"):
         rid = path.rsplit("/", 1)[-1]
         r = app.engine.reports.get(rid)
@@ -630,6 +664,13 @@ def _routes(
             raise ApiError(404, f"unknown report {rid}")
         _resource_scoped(caller, r.tenant_id)
         return 200, to_dict(r)
+    if method == "GET" and path == "/v1/audit":
+        # operators always see their own slice; admin picks via
+        # ?tenant= or notarizes the whole chain
+        tenant = (query.get("tenant") or [""])[0] or None
+        if caller is not None and caller.tenant_id is not None:
+            tenant = caller.tenant_id
+        return 200, app.audit_verify(tenant)
     if method == "POST" and path.endswith("/share") and path.startswith(
         "/v1/reports/"
     ):

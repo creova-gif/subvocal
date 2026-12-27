@@ -343,6 +343,12 @@ class TestAuthWire(unittest.TestCase):
                      token=self.op2)
         self.assertEqual(st, 200)
         self.assertEqual(r["id"], rep["id"])
+        # list endpoint: scoped to the caller's tenant
+        st, r = _req(self.base, "GET", "/v1/reports", token=self.op1)
+        self.assertEqual(st, 200)
+        self.assertNotIn(rep["id"], [x["id"] for x in r["reports"]])
+        st, r = _req(self.base, "GET", "/v1/reports", token=self.op2)
+        self.assertIn(rep["id"], [x["id"] for x in r["reports"]])
 
     def test_calibration_round_scope(self):
         st, sess = _req(self.base, "POST", "/v1/sessions",
