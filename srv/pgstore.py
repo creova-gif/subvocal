@@ -8,6 +8,7 @@ Org rows (tenants/wearers) are provisioning data seeded via
 ``db/seed_demo.sql``; FK violations surface as psycopg errors which the
 API layer maps to JSON 500 (never a dropped connection).
 """
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -33,6 +34,7 @@ from src.schemas import (
     SignalWindow,
     Utterance,
 )
+from srv.migrate import MIGRATIONS_DIR, Migration, apply_pending
 from srv.store import Store, StoredState
 
 
@@ -52,6 +54,12 @@ class PostgresStore(Store):
         """Idempotent DDL apply (schema uses IF NOT EXISTS)."""
         with self._conn.cursor() as cur:
             cur.execute(sql)
+
+    def migrate(
+        self, migrations_dir: Path = MIGRATIONS_DIR
+    ) -> tuple[Migration, ...]:
+        """Apply pending db/migrations/ against this connection."""
+        return apply_pending(self._conn, migrations_dir)
 
     def put_device(self, d: Device) -> None:
         with self._conn.cursor() as cur:
