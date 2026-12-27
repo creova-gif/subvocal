@@ -6,3 +6,8 @@
 - [x] Day 3: Frontier core & reproducible `benchmarks/` + `evals/`
 - [x] Day 4: Commercial `/ee` boundary & `docs/THREAT_MODEL.md` controls
 - [x] Day 5: End-to-end verification & promote moat register `M1 -> M2`
+- [ ] M2 -> M3 pilot-readiness track:
+  - [x] PostgreSQL persistence layout (`db/schema.sql` + `db/seed_demo.sql`, DDL↔dataclass parity contract) — ADR-006
+  - [x] Service layer: `srv/` stdlib API + `Store` port + `MemoryStore`/`PostgresStore` + `run_pg` entrypoint — ADR-007
+  - [x] Restart durability: `Store.load_state()` + `Engine.hydrate()` rehydration with integrity + chain verification — ADR-008
+  - [x] Live-Postgres integration test (`SUBVOCAL_TEST_DSN` gate, CI postgres:16 service) — caught seed-ordering and session-id collision issues the fake could not

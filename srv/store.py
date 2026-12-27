@@ -1,0 +1,114 @@
+"""Persistence port for the subvocal service layer (M2->M3).
+
+The engine is deliberately in-memory and pure (ADR-003); this module
+defines the write-through boundary that a service wraps around it. Two
+implementations exist:
+
+- ``MemoryStore`` — stdlib-only, used by the dev API and tests.
+- ``srv.pgstore.PostgresStore`` — psycopg-backed, mirrors
+  ``db/schema.sql`` (optional ``psycopg`` dependency).
+
+Org scaffolding rows (tenants/wearers) are intentionally not part of
+this surface: the engine never sees them, and in Postgres they are
+seeded provisioning data (``db/seed_demo.sql``) — FK enforcement is
+the database's job, not the store's.
+"""
+from typing import NamedTuple, Protocol
+
+from src.audit import AuditEvent
+from src.schemas import (
+    CaptureSession,
+    CommandLexicon,
+    DecodeReport,
+    Device,
+    SignalRef,
+    Utterance,
+)
+
+
+class StoredState(NamedTuple):
+    """Everything the engine needs to come back after a restart."""
+
+    devices: tuple[Device, ...]
+    lexicons: tuple[CommandLexicon, ...]
+    sessions: tuple[CaptureSession, ...]
+    # (session_id, ref) pairs ordered by (session_id, ordinal)
+    signal_refs: tuple[tuple[str, SignalRef], ...]
+    utterances: tuple[Utterance, ...]
+    reports: tuple[DecodeReport, ...]
+    audit_events: tuple[AuditEvent, ...]
+
+
+class Store(Protocol):
+    """Write-through persistence for engine transitions."""
+
+    def put_device(self, device: Device) -> None: ...
+
+    def put_lexicon(self, lexicon: CommandLexicon) -> None: ...
+
+    def put_session(self, session: CaptureSession) -> None: ...
+
+    def put_signal_refs(
+        self, session_id: str, refs: tuple[SignalRef, ...]
+    ) -> None: ...
+
+    def put_utterance(self, utterance: Utterance) -> None: ...
+
+    def put_report(self, report: DecodeReport) -> None: ...
+
+    def append_audit(self, events: tuple[AuditEvent, ...]) -> None: ...
+
+    def load_state(self) -> StoredState:
+        """Full read for engine rehydration on boot."""
+        ...
+
+
+class MemoryStore:
+    """In-process store — dev server + test double."""
+
+    def __init__(self) -> None:
+        self.devices: dict[str, Device] = {}
+        self.lexicons: dict[str, CommandLexicon] = {}
+        self.sessions: dict[str, CaptureSession] = {}
+        self.signal_refs: dict[str, tuple[SignalRef, ...]] = {}
+        self.utterances: dict[str, Utterance] = {}
+        self.reports: dict[str, DecodeReport] = {}
+        self.audit_events: list[AuditEvent] = []
+
+    def put_device(self, device: Device) -> None:
+        self.devices[device.id] = device
+
+    def put_lexicon(self, lexicon: CommandLexicon) -> None:
+        self.lexicons[lexicon.id] = lexicon
+
+    def put_session(self, session: CaptureSession) -> None:
+        self.sessions[session.id] = session
+
+    def put_signal_refs(
+        self, session_id: str, refs: tuple[SignalRef, ...]
+    ) -> None:
+        self.signal_refs[session_id] = refs
+
+    def put_utterance(self, utterance: Utterance) -> None:
+        self.utterances[utterance.id] = utterance
+
+    def put_report(self, report: DecodeReport) -> None:
+        self.reports[report.id] = report
+
+    def append_audit(self, events: tuple[AuditEvent, ...]) -> None:
+        self.audit_events.extend(events)
+
+    def load_state(self) -> StoredState:
+        return StoredState(
+            devices=tuple(self.devices.values()),
+            lexicons=tuple(self.lexicons.values()),
+            sessions=tuple(self.sessions.values()),
+            signal_refs=tuple(
+                (sid, ref)
+                for sid, refs in self.signal_refs.items()
+                for ref in refs
+            ),
+            utterances=tuple(self.utterances.values()),
+            reports=tuple(self.reports.values()),
+            audit_events=tuple(self.audit_events),
+        )

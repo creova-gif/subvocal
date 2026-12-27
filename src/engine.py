@@ -18,10 +18,11 @@ models, per-user calibration — belongs to the eval/ee layer (Day 3+).
 """
 import dataclasses
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from .audit import AuditLog
+from .audit import AuditEvent, AuditLog
 from .schemas import (
     CaptureSession,
     ChannelSpec,
@@ -107,6 +108,74 @@ class Engine:
         self.signal_refs: dict[str, tuple[SignalRef, ...]] = {}
         self.utterances: dict[str, Utterance] = {}
         self.reports: dict[str, DecodeReport] = {}
+
+    def hydrate(
+        self,
+        *,
+        devices: Iterable[Device] = (),
+        lexicons: Iterable[CommandLexicon] = (),
+        sessions: Iterable[CaptureSession] = (),
+        signal_refs: Iterable[tuple[str, SignalRef]] = (),
+        utterances: Iterable[Utterance] = (),
+        reports: Iterable[DecodeReport] = (),
+        audit_events: Iterable[AuditEvent] = (),
+    ) -> None:
+        """Restore persisted state on boot (restart durability).
+
+        Loads records verbatim — statuses are trusted from storage,
+        but referential and status consistency are enforced, and
+        ``AuditLog`` re-verifies the full chain. Corrupt persisted
+        state fails boot loudly rather than serving drifted state.
+        """
+        if (
+            self.devices or self.lexicons or self.sessions
+            or self.utterances or self.reports
+        ):
+            raise EngineError("hydrate requires an empty engine")
+        device_ids = {d.id for d in devices}
+        sess_by_id = {s.id: s for s in sessions}
+        refs_by_sess: dict[str, list[SignalRef]] = {}
+        for sess_id, ref in signal_refs:
+            if sess_id not in sess_by_id:
+                raise SchemaError(
+                    f"signal_ref references unknown session {sess_id}"
+                )
+            refs_by_sess.setdefault(sess_id, []).append(ref)
+        report_sessions = {r.session_id for r in reports}
+        for s in sess_by_id.values():
+            if s.device_id not in device_ids:
+                raise SchemaError(
+                    f"session {s.id} references unknown device {s.device_id}"
+                )
+            if s.status in (SessionStatus.CLOSED, SessionStatus.DECODED) \
+                    and not refs_by_sess.get(s.id):
+                raise SchemaError(
+                    f"session {s.id} is {s.status.value} with no signal refs"
+                )
+            if s.status is SessionStatus.DECODED and s.id not in report_sessions:
+                raise SchemaError(
+                    f"session {s.id} is decoded with no report"
+                )
+        for u in utterances:
+            if u.session_id not in sess_by_id:
+                raise SchemaError(
+                    f"utterance {u.id} references unknown session "
+                    f"{u.session_id}"
+                )
+        for r in reports:
+            if r.session_id not in sess_by_id:
+                raise SchemaError(
+                    f"report {r.id} references unknown session {r.session_id}"
+                )
+        self.audit = AuditLog(audit_events)
+        self.devices = {d.id: d for d in devices}
+        self.lexicons = {lx.id: lx for lx in lexicons}
+        self.sessions = sess_by_id
+        self.signal_refs = {
+            k: tuple(v) for k, v in refs_by_sess.items()
+        }
+        self.utterances = {u.id: u for u in utterances}
+        self.reports = {r.id: r for r in reports}
 
     def enroll_device(self, device: Device, *, at: str, actor: str) -> Device:
         existing = self.devices.get(device.id)

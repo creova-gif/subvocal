@@ -1,0 +1,431 @@
+"""Stdlib HTTP API for the subvocal engine (M2->M3).
+
+Zero third-party deps: ``http.server`` + ``urllib`` test clients. The
+engine stays pure — this layer parses wire docs through
+``src.schemas.from_dict``, calls the engine, and writes results through
+a ``srv.store.Store``. Cross-tenant session attempts are rejected
+inside the engine's ``open_session`` isolation check; /ee pack installs
+gate on an offline license token (``X-License``).
+
+Run (memory store):   python -m srv.api --port 8321
+Run (postgres):       python -m srv.run_pg --dsn "..." --port 8321
+"""
+import argparse
+import json
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import parse_qs
+
+from ee.license import (
+    Feature,
+    LicenseError,
+    require_feature,
+    verify_license,
+)
+from ee.packs import LanguagePack, install_pack
+from src.audit import AuditEvent
+from src.engine import DecodeHypothesis, Engine, EngineError
+from src.schemas import (
+    DecoderProfile,
+    ResultTag,
+    SchemaError,
+    SignalRef,
+    SignalWindow,
+    from_dict,
+    to_dict,
+)
+from srv.store import MemoryStore, Store
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def _new_events(engine: Engine, since: int) -> tuple[AuditEvent, ...]:
+    return tuple(list(engine.audit)[since:])
+
+
+class _App:
+    """Holds engine + store; each handler runs under a lock."""
+
+    def __init__(self, store: Store, secret: str | None = None) -> None:
+        self.engine = Engine()
+        self.store = store
+        # restart durability: rebuild engine state from the store.
+        # Corrupt rows break the audit chain / referential checks and
+        # fail boot loudly — drifted state is never served.
+        state = store.load_state()
+        self.engine.hydrate(
+            devices=state.devices,
+            lexicons=state.lexicons,
+            sessions=state.sessions,
+            signal_refs=state.signal_refs,
+            utterances=state.utterances,
+            reports=state.reports,
+            audit_events=state.audit_events,
+        )
+        self.secret = secret
+        self.lock = threading.Lock()
+
+    # -- operations (called under self.lock) ----------------------------
+
+    def _write_record(self, kind: str, doc: dict[str, Any],
+                      at: str, actor: str):
+        since = len(self.engine.audit)
+        if kind == "Device":
+            dev = self.engine.enroll_device(
+                _typed(doc, "Device"), at=at, actor=actor
+            )
+            self.store.append_audit(_new_events(self.engine, since))
+            self.store.put_device(dev)
+            return dev
+        if kind == "CommandLexicon":
+            lex = self.engine.register_lexicon(
+                _typed(doc, "CommandLexicon"), at=at, actor=actor
+            )
+            self.store.append_audit(_new_events(self.engine, since))
+            self.store.put_lexicon(lex)
+            return lex
+        raise ApiError(400, f"unknown record kind {kind}")
+
+    def open_session(self, body: dict[str, Any], actor: str):
+        for k in ("tenant_id", "device_id", "wearer_id",
+                  "environment", "channels", "started_at"):
+            if k not in body:
+                raise ApiError(400, f"missing field {k}")
+        channels_doc = {"type": "CaptureSession",
+                        "id": "x", "tenant_id": "x", "device_id": "x",
+                        "wearer_id": "x",
+                        "environment": str(body["environment"]),
+                        "channels": body["channels"],
+                        "status": "capturing",
+                        "started_at": "x", "ended_at": ""}
+        # channel specs share the session wire shape — coerce via a
+        # throwaway doc so enum + validation rules stay centralized
+        sess_probe = _typed(channels_doc, "CaptureSession")
+        since = len(self.engine.audit)
+        sess = self.engine.open_session(
+            tenant_id=str(body["tenant_id"]),
+            device_id=str(body["device_id"]),
+            wearer_id=str(body["wearer_id"]),
+            environment=sess_probe.environment,
+            channels=sess_probe.channels,
+            started_at=str(body["started_at"]),
+            actor=actor,
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        self.store.put_session(sess)
+        return sess
+
+    def close_session(self, session_id: str, body: dict[str, Any],
+                      actor: str):
+        for k in ("signal_refs", "ended_at"):
+            if k not in body:
+                raise ApiError(400, f"missing field {k}")
+        refs_raw = body["signal_refs"]
+        if not isinstance(refs_raw, list):
+            raise ApiError(400, "signal_refs must be a list")
+        refs: list[SignalRef] = []
+        for i, r in enumerate(refs_raw):
+            if not isinstance(r, dict) or not isinstance(
+                r.get("window"), dict
+            ):
+                raise ApiError(400, f"signal_refs[{i}] must be an object")
+            try:
+                w = r["window"]
+                refs.append(SignalRef(
+                    window=SignalWindow(
+                        int(w["start_ms"]), int(w["end_ms"])
+                    ),
+                    signal_hash=str(r["signal_hash"]),
+                    channel_count=int(r["channel_count"]),
+                ))
+            except (KeyError, TypeError, ValueError) as e:
+                raise ApiError(
+                    400, f"signal_refs[{i}] invalid: {e}"
+                ) from e
+        since = len(self.engine.audit)
+        sess = self.engine.close_session(
+            session_id,
+            signal_refs=tuple(refs),
+            ended_at=str(body["ended_at"]),
+            actor=actor,
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        self.store.put_session(sess)
+        self.store.put_signal_refs(sess.id, tuple(refs))
+        return sess
+
+    def decode(self, session_id: str, body: dict[str, Any], actor: str):
+        for k in ("decoder_profile", "model_version",
+                  "lexicon_id", "hypotheses", "created_at"):
+            if k not in body:
+                raise ApiError(400, f"missing field {k}")
+        hyps_raw = body["hypotheses"]
+        if not isinstance(hyps_raw, list):
+            raise ApiError(400, "hypotheses must be a list")
+        hyps: list[DecodeHypothesis] = []
+        for i, h in enumerate(hyps_raw):
+            if not isinstance(h, dict):
+                raise ApiError(400, f"hypotheses[{i}] must be an object")
+            try:
+                hyps.append(DecodeHypothesis(
+                    window_start_ms=int(h["window_start_ms"]),
+                    window_end_ms=int(h["window_end_ms"]),
+                    transcript=str(h["transcript"]),
+                    confidence=float(h["confidence"]),
+                ))
+            except (KeyError, TypeError, ValueError) as e:
+                raise ApiError(
+                    400, f"hypotheses[{i}] invalid: {e}"
+                ) from e
+        since = len(self.engine.audit)
+        report = self.engine.decode(
+            session_id,
+            decoder_profile=_enum(
+                DecoderProfile,
+                str(body["decoder_profile"]), "decoder_profile",
+            ),
+            model_version=str(body["model_version"]),
+            lexicon_id=str(body["lexicon_id"]),
+            hypotheses=tuple(hyps),
+            created_at=str(body["created_at"]),
+            actor=actor,
+            result_tag=_enum(
+                ResultTag,
+                str(body.get("result_tag", "synthetic")), "result_tag",
+            ),
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        for u in report_utterances(self.engine, report):
+            self.store.put_utterance(u)
+        self.store.put_report(report)
+        self.store.put_session(self.engine.sessions[session_id])
+        return report
+
+    def install_pack(self, body: dict[str, Any], actor: str,
+                     license_token: str):
+        record = body.get("record", body)
+        at = body.get("at")
+        if not isinstance(record, dict) or not isinstance(at, str) or not at:
+            raise ApiError(
+                400,
+                'expected {"record": <LanguagePack doc>, "at": <iso8601>}',
+            )
+        if not self.secret:
+            raise ApiError(
+                403, "license verification is not configured on this deployment"
+            )
+        try:
+            lic = verify_license(license_token, self.secret, now=at)
+            lic = require_feature(lic, Feature.MULTILINGUAL_DECODERS)
+        except LicenseError as e:
+            raise ApiError(403, str(e)) from e
+        try:
+            pack = LanguagePack(
+                key=str(record["key"]),
+                language=str(record["language"]),
+                verified_by=str(record["verified_by"]),
+                evidence=str(record["evidence"]),
+                lexicon=_typed(record["lexicon"], "CommandLexicon"),
+            )
+        except (KeyError, SchemaError) as e:
+            raise ApiError(400, f"invalid LanguagePack doc: {e}") from e
+        try:
+            lex = install_pack(
+                self.engine, pack, lic, at=at, actor=actor
+            )
+        except LicenseError as e:
+            raise ApiError(403, str(e)) from e
+        # install_pack emits lexicon.registered + ee.lexicon.installed
+        since = len(self.engine.audit) - 2
+        self.store.append_audit(_new_events(self.engine, since))
+        self.store.put_lexicon(lex)
+        return {"installed": pack.key, "lexicon_id": lex.id}
+
+
+def report_utterances(engine: Engine, report) -> tuple:
+    """Utterances evidenced by this report's metrics — the rows decode
+    just committed."""
+    evidenced: set[str] = set()
+    for m in report.metrics:
+        evidenced.update(m.evidence)
+    return tuple(
+        u for u in engine.utterances.values() if u.id in evidenced
+    ) or tuple(
+        u for u in engine.utterances.values()
+        if u.session_id == report.session_id
+    )
+
+
+def _typed(doc: dict[str, Any], type_name: str):
+    try:
+        obj = from_dict(doc)
+    except (SchemaError, KeyError, TypeError, ValueError) as e:
+        raise ApiError(400, f"invalid {type_name} document: {e}") from e
+    if type(obj).__name__ != type_name:
+        raise ApiError(
+            400, f"expected {type_name} document, got {type(obj).__name__}"
+        )
+    return obj
+
+
+def _enum(tp: type, value: str, name: str):
+    try:
+        return tp(value)
+    except ValueError as e:
+        raise ApiError(400, f"invalid {name} {value!r}") from e
+
+
+def _routes(
+    app: _App,
+    method: str,
+    path: str,
+    query: dict[str, list[str]],
+    body: dict[str, Any] | None,
+    actor: str,
+    license_token: str,
+):
+    del query
+    if method == "GET" and path == "/healthz":
+        head = app.engine.audit.head
+        return 200, {"ok": True, "audit_head": head.digest if head else None}
+    if method == "GET" and path == "/v1/devices":
+        return 200, {
+            "devices": [to_dict(d) for d in app.engine.devices.values()]
+        }
+    if method == "GET" and path == "/v1/lexicons":
+        return 200, {
+            "lexicons": [to_dict(lx) for lx in app.engine.lexicons.values()]
+        }
+    if method == "GET" and path == "/v1/sessions":
+        return 200, {
+            "sessions": [to_dict(s) for s in app.engine.sessions.values()]
+        }
+    if method == "GET" and path.startswith("/v1/sessions/"):
+        sid = path.rsplit("/", 1)[-1]
+        s = app.engine.sessions.get(sid)
+        if s is None:
+            raise ApiError(404, f"unknown session {sid}")
+        return 200, to_dict(s)
+    if method == "GET" and path.startswith("/v1/reports/"):
+        rid = path.rsplit("/", 1)[-1]
+        r = app.engine.reports.get(rid)
+        if r is None:
+            raise ApiError(404, f"unknown report {rid}")
+        return 200, to_dict(r)
+    if method == "POST" and path in ("/v1/devices", "/v1/lexicons"):
+        assert body is not None
+        record = body.get("record", body)
+        at = body.get("at")
+        if not isinstance(record, dict) or not isinstance(at, str) or not at:
+            raise ApiError(
+                400, 'expected {"record": <record doc>, "at": <iso8601>}'
+            )
+        kind = "Device" if path == "/v1/devices" else "CommandLexicon"
+        return 201, to_dict(app._write_record(kind, record, at, actor))
+    if method == "POST" and path == "/v1/sessions":
+        assert body is not None
+        return 201, to_dict(app.open_session(body, actor))
+    if method == "POST" and path.endswith("/close") \
+            and path.startswith("/v1/sessions/"):
+        assert body is not None
+        sid = path.split("/")[3]
+        return 200, to_dict(app.close_session(sid, body, actor))
+    if method == "POST" and path.endswith("/decode") \
+            and path.startswith("/v1/sessions/"):
+        assert body is not None
+        sid = path.split("/")[3]
+        return 201, to_dict(app.decode(sid, body, actor))
+    if method == "POST" and path == "/v1/packs/install":
+        assert body is not None
+        return 201, app.install_pack(body, actor, license_token)
+    raise ApiError(404, f"{method} {path}")
+
+
+def make_handler(app: _App):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def _reply(self, status: int, payload: dict[str, Any]) -> None:
+            data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _dispatch(self, method: str) -> None:
+            actor = self.headers.get("X-Actor", "api:anonymous")
+            license_token = self.headers.get("X-License", "")
+            path, _, qs = self.path.partition("?")
+            query = parse_qs(qs)
+            body: dict[str, Any] | None = None
+            try:
+                if method == "POST":
+                    n = int(self.headers.get("Content-Length", 0))
+                    raw = self.rfile.read(n) if n else b"{}"
+                    body = json.loads(raw.decode("utf-8"))
+                    if not isinstance(body, dict):
+                        raise ApiError(400, "request body must be a JSON object")
+                with app.lock:
+                    status, payload = _routes(
+                        app, method, path, query, body, actor, license_token
+                    )
+            except json.JSONDecodeError as e:
+                status, payload = 400, {"error": f"bad JSON: {e}"}
+            except ApiError as e:
+                status, payload = e.status, {"error": str(e)}
+            except EngineError as e:
+                status, payload = 409, {"error": str(e)}
+            # request boundary: store failures (FK, conn) must map to a
+            # JSON 500, never a dropped connection
+            except Exception as e:  # noqa: BLE001
+                status, payload = 500, {"error": f"internal: {e}"}
+            self._reply(status, payload)
+
+        def do_GET(self) -> None:
+            self._dispatch("GET")
+
+        def do_POST(self) -> None:
+            self._dispatch("POST")
+
+        def log_message(self, fmt: str, *args: Any) -> None:
+            pass
+
+    return Handler
+
+
+def create_server(
+    store: Store | None = None,
+    host: str = "127.0.0.1",
+    port: int = 8321,
+    secret: str | None = None,
+) -> ThreadingHTTPServer:
+    app = _App(store or MemoryStore(), secret=secret)
+    return ThreadingHTTPServer((host, port), make_handler(app))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="subvocal API (memory store)"
+    )
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8321)
+    parser.add_argument(
+        "--secret",
+        default=os.environ.get("SUBVOCAL_API_SECRET"),
+        help="signing secret for license tokens (env: SUBVOCAL_API_SECRET)",
+    )
+    args = parser.parse_args()
+    httpd = create_server(host=args.host, port=args.port, secret=args.secret)
+    print(f"subvocal api listening on http://{args.host}:{args.port}")
+    httpd.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
