@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import threading
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs
@@ -35,6 +36,12 @@ from src.schemas import (
     SignalWindow,
     from_dict,
     to_dict,
+)
+from srv.share import (
+    ShareError,
+    mint_share_token,
+    proof_of_decode_doc,
+    verify_share_token,
 )
 from srv.store import MemoryStore, Store
 
@@ -247,6 +254,50 @@ class _App:
         self.store.put_lexicon(lex)
         return {"installed": pack.key, "lexicon_id": lex.id}
 
+    def share_report(
+        self, report_id: str, license_token: str, now: str
+    ) -> dict[str, Any]:
+        if not self.secret:
+            raise ApiError(403, "sharing is not configured on this deployment")
+        if report_id not in self.engine.reports:
+            raise ApiError(404, f"unknown report {report_id}")
+        try:
+            lic = verify_license(license_token, self.secret, now=now)
+            require_feature(lic, Feature.OEM_COMPLIANCE)
+        except LicenseError as e:
+            raise ApiError(403, str(e)) from e
+        token = mint_share_token(
+            report_id=report_id, issued_at=now, secret=self.secret
+        )
+        return {
+            "token": token,
+            "path": f"/v1/share/{token}",
+            "report_id": report_id,
+        }
+
+    def public_proof(self, token: str) -> dict[str, Any]:
+        try:
+            report_id = verify_share_token(token, self.secret or "")
+        except ShareError as e:
+            raise ApiError(403, str(e)) from e
+        report = self.engine.reports.get(report_id)
+        if report is None:
+            raise ApiError(404, f"unknown report {report_id}")
+        ev = next(
+            (
+                e
+                for e in self.engine.audit
+                if e.entity_id == report_id and e.action == "session.decoded"
+            ),
+            None,
+        )
+        attestation = (
+            {"action": ev.action, "seq": ev.seq, "digest": ev.digest}
+            if ev
+            else None
+        )
+        return proof_of_decode_doc(report, attestation=attestation)
+
 
 def report_utterances(engine: Engine, report) -> tuple:
     """Utterances evidenced by this report's metrics — the rows decode
@@ -318,6 +369,18 @@ def _routes(
         if r is None:
             raise ApiError(404, f"unknown report {rid}")
         return 200, to_dict(r)
+    if method == "POST" and path.endswith("/share") and path.startswith(
+        "/v1/reports/"
+    ):
+        assert body is not None
+        rid = path.split("/")[3]
+        token_in = str(body.get("license", "")) or license_token
+        if not token_in:
+            raise ApiError(400, "missing license token")
+        now = str(body.get("now", "")) or datetime.now(UTC).isoformat()
+        return 201, app.share_report(rid, token_in, now)
+    if method == "GET" and path.startswith("/v1/share/"):
+        return 200, app.public_proof(path.rsplit("/", 1)[-1])
     if method == "POST" and path in ("/v1/devices", "/v1/lexicons"):
         assert body is not None
         record = body.get("record", body)

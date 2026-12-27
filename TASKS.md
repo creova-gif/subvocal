@@ -11,3 +11,4 @@
   - [x] Service layer: `srv/` stdlib API + `Store` port + `MemoryStore`/`PostgresStore` + `run_pg` entrypoint — ADR-007
   - [x] Restart durability: `Store.load_state()` + `Engine.hydrate()` rehydration with integrity + chain verification — ADR-008
   - [x] Live-Postgres integration test (`SUBVOCAL_TEST_DSN` gate, CI postgres:16 service) — caught seed-ordering and session-id collision issues the fake could not
+  - [x] License-gated public proof-of-decode pages — `srv/share.py` HMAC tokens, `POST /v1/reports/{id}/share` + public `GET /v1/share/{token}`, `srv/mint_license.py` vendor CLI — ADR-009
