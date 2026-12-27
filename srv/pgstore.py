@@ -36,7 +36,12 @@ from src.schemas import (
     Utterance,
     Wearer,
 )
-from srv.migrate import MIGRATIONS_DIR, Migration, apply_pending
+from srv.migrate import (
+    MIGRATIONS_DIR,
+    Migration,
+    apply_pending,
+    rollback,
+)
 from srv.store import Store, StoredState
 
 
@@ -62,6 +67,12 @@ class PostgresStore(Store):
     ) -> tuple[Migration, ...]:
         """Apply pending db/migrations/ against this connection."""
         return apply_pending(self._conn, migrations_dir)
+
+    def rollback(
+        self, steps: int = 1, migrations_dir: Path = MIGRATIONS_DIR
+    ) -> tuple[Migration, ...]:
+        """Roll back the ``steps`` most recently applied migrations."""
+        return rollback(self._conn, migrations_dir, steps=steps)
 
     # -- org rows --------------------------------------------------
 

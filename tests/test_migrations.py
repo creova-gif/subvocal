@@ -28,13 +28,16 @@ class FakeCursor:
 
     def execute(self, sql: str, params: tuple = ()) -> None:
         self._conn.executed.append(sql)
-        if sql.lstrip().upper().startswith("SELECT"):
+        verb = sql.lstrip().upper().split(None, 1)[0]
+        if verb == "SELECT":
             self._rows = [
                 (v, s) for v, s in self._conn.ledger.items()
             ]
-        elif sql.lstrip().upper().startswith("INSERT"):
+        elif verb == "INSERT":
             version, _name, sha, _at = params
             self._conn.ledger[version] = sha
+        elif verb == "DELETE":
+            self._conn.ledger.pop(str(params[0]), None)
         else:
             self._conn.ddl.append(sql)
 
@@ -146,6 +149,67 @@ class TestMigrationRunner(unittest.TestCase):
             done, todo = m.status(conn, d)
             self.assertEqual([x.version for x in done], ["0001", "0002"])
             self.assertEqual([x.version for x in todo], ["0003"])
+
+
+class TestMigrationRollback(unittest.TestCase):
+    def test_down_files_pair_and_are_not_migrations(self):
+        with TemporaryDirectory() as td:
+            d = Path(td)
+            _write(d, "0001_init.sql", "CREATE TABLE a (id text);")
+            _write(d, "0001_init.down.sql", "DROP TABLE a;")
+            migs = m.list_migrations(d)
+            self.assertEqual(len(migs), 1)
+            self.assertTrue(migs[0].down_path.name.endswith(".down.sql"))
+
+    def test_rollback_runs_down_sql_and_clears_ledger(self):
+        with TemporaryDirectory() as td:
+            d = Path(td)
+            _write(d, "0001_init.sql", "CREATE TABLE a (id text);")
+            _write(d, "0001_init.down.sql", "DROP TABLE a;")
+            _write(d, "0002_more.sql", "CREATE TABLE b (id text);")
+            _write(d, "0002_more.down.sql", "DROP TABLE b;")
+            conn = FakeConn()
+            m.apply_pending(conn, d)
+            self.assertEqual(set(conn.ledger), {"0001", "0002"})
+            rolled = m.rollback(conn, d)
+            self.assertEqual([x.version for x in rolled], ["0002"])
+            self.assertIn("DROP TABLE b;", conn.ddl)
+            self.assertEqual(set(conn.ledger), {"0001"})
+            # the migration is pending again afterwards
+            self.assertEqual(
+                [x.version for x in m.pending(conn, d)], ["0002"]
+            )
+
+    def test_rollback_steps_and_empty(self):
+        with TemporaryDirectory() as td:
+            d = Path(td)
+            for v in ("0001", "0002"):
+                _write(d, f"{v}_m{v}.sql", f"CREATE TABLE t{v} (id text);")
+                _write(d, f"{v}_m{v}.down.sql", f"DROP TABLE t{v};")
+            conn = FakeConn()
+            m.apply_pending(conn, d)
+            rolled = m.rollback(conn, d, steps=2)
+            self.assertEqual([x.version for x in rolled],
+                             ["0002", "0001"])
+            self.assertEqual(conn.ledger, {})
+            self.assertEqual(m.rollback(conn, d), ())
+
+    def test_rollback_refuses_missing_down(self):
+        with TemporaryDirectory() as td:
+            d = Path(td)
+            _write(d, "0001_init.sql", "CREATE TABLE a (id text);")
+            conn = FakeConn()
+            m.apply_pending(conn, d)
+            with self.assertRaises(m.MigrationError):
+                m.rollback(conn, d)
+
+    def test_orphan_down_file_rejected(self):
+        with TemporaryDirectory() as td:
+            d = Path(td)
+            _write(d, "0001_init.sql", "SELECT 1;")
+            _write(d, "0002_late.down.sql", "SELECT 0;")
+            with self.assertRaises(m.MigrationError):
+                m.list_migrations(d)
 
 
 DSN = os.environ.get("SUBVOCAL_TEST_DSN")
