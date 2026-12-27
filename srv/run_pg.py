@@ -33,7 +33,15 @@ def main() -> None:
     parser.add_argument(
         "--secret",
         default=os.environ.get("SUBVOCAL_API_SECRET"),
-        help="signing secret for license tokens (env: SUBVOCAL_API_SECRET)",
+        help="signing secret for license + caller tokens "
+        "(env: SUBVOCAL_API_SECRET)",
+    )
+    parser.add_argument(
+        "--require-auth",
+        action="store_true",
+        default=os.environ.get("SUBVOCAL_API_AUTH") == "required",
+        help="require Authorization: Bearer caller tokens "
+        "(env: SUBVOCAL_API_AUTH=required)",
     )
     args = parser.parse_args()
     store = connect(args.dsn)
@@ -43,7 +51,11 @@ def main() -> None:
     if args.seed:
         store.apply_schema(_SEED.read_text())
     httpd = create_server(
-        store, host=args.host, port=args.port, secret=args.secret
+        store,
+        host=args.host,
+        port=args.port,
+        secret=args.secret,
+        auth_required=args.require_auth,
     )
     print(f"subvocal api (postgres) listening on http://{args.host}:{args.port}")
     httpd.serve_forever()

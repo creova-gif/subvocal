@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-const API = process.env.SUBVOCAL_API_URL ?? "http://localhost:8321";
+import { API, upstreamHeaders } from "@/lib/upstream";
 
 /** POST proxy: SignalRef[] close body → /v1/sessions/{id}/close. */
 export async function POST(
@@ -13,10 +13,7 @@ export async function POST(
     `${API}/v1/sessions/${encodeURIComponent(id)}/close`,
     {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Actor": req.headers.get("x-actor") ?? "web:console",
-      },
+      headers: upstreamHeaders(req, "web:console"),
       body,
     },
   );

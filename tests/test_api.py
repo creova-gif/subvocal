@@ -355,6 +355,9 @@ class TestRestartDurability(unittest.TestCase):
         t1 = threading.Thread(target=h1.serve_forever, daemon=True)
         t1.start()
         base = f"http://127.0.0.1:{h1.server_address[1]}"
+        s, _ = _req(base, "POST", "/v1/tenants",
+                    {"record": tenant_doc(), "at": T})
+        self.assertEqual(s, 201)
         s, _ = _req(base, "POST", "/v1/devices",
                     {"record": device_doc(), "at": T})
         h1.shutdown()

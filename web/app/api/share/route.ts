@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-const API = process.env.SUBVOCAL_API_URL ?? "http://localhost:8321";
+import { API, upstreamHeaders } from "@/lib/upstream";
 
 /**
  * POST proxy: {report_id} → /v1/reports/{id}/share.
@@ -23,10 +23,7 @@ export async function POST(req: Request) {
     `${API}/v1/reports/${encodeURIComponent(body.report_id)}/share`,
     {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Actor": req.headers.get("x-actor") ?? "web:ops",
-      },
+      headers: upstreamHeaders(req, "web:ops"),
       body: JSON.stringify({ license }),
     },
   );

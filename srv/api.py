@@ -7,6 +7,13 @@ a ``srv.store.Store``. Cross-tenant session attempts are rejected
 inside the engine's ``open_session`` isolation check; /ee pack installs
 gate on an offline license token (``X-License``).
 
+Caller auth (ADR-014) is opt-in: ``SUBVOCAL_API_AUTH=required`` (or
+``--require-auth``) makes every non-public route demand an
+``Authorization: Bearer`` caller token minted by
+``python -m srv.mint_caller``. The token is the actor source — the
+``X-Actor`` header is ignored once auth is on. Public-by-design routes
+(``GET /healthz``, ``GET /v1/share/{token}``) stay open.
+
 Run (memory store):   python -m srv.api --port 8321
 Run (postgres):       python -m srv.run_pg --dsn "..." --port 8321
 """
@@ -39,6 +46,7 @@ from src.schemas import (
     from_dict,
     to_dict,
 )
+from srv.auth import AuthError, Caller, verify_caller_token
 from srv.share import (
     ShareError,
     mint_share_token,
@@ -61,9 +69,15 @@ def _new_events(engine: Engine, since: int) -> tuple[AuditEvent, ...]:
 class _App:
     """Holds engine + store; each handler runs under a lock."""
 
-    def __init__(self, store: Store, secret: str | None = None) -> None:
+    def __init__(
+        self,
+        store: Store,
+        secret: str | None = None,
+        auth_required: bool = False,
+    ) -> None:
         self.engine = Engine()
         self.store = store
+        self.auth_required = auth_required
         # restart durability: rebuild engine state from the store.
         # Corrupt rows break the audit chain / referential checks and
         # fail boot loudly — drifted state is never served.
@@ -86,9 +100,13 @@ class _App:
                       at: str, actor: str):
         since = len(self.engine.audit)
         if kind == "Device":
-            dev = self.engine.enroll_device(
-                _typed(doc, "Device"), at=at, actor=actor
-            )
+            dev = _typed(doc, "Device")
+            # org-boundary check — same posture as open_session's
+            # wearer/tenant lookup so MemoryStore and PostgresStore
+            # (whose FK would fail the insert) answer identically.
+            if self.store.get_tenant(dev.tenant_id) is None:
+                raise ApiError(404, f"unknown tenant {dev.tenant_id}")
+            dev = self.engine.enroll_device(dev, at=at, actor=actor)
             self.store.append_audit(_new_events(self.engine, since))
             self.store.put_device(dev)
             return dev
@@ -525,6 +543,35 @@ def _enum(tp: type, value: str, name: str):
         raise ApiError(400, f"invalid {name} {value!r}") from e
 
 
+def _admin_only(caller: Caller | None) -> None:
+    """Admin-scope gate — tenant rosters and platform assets
+    (lexicons, /ee packs) are cross-tenant surfaces."""
+    if caller is not None and not caller.is_admin():
+        raise ApiError(403, "requires admin scope")
+
+
+def _scoped(caller: Caller | None, tenant_id: str) -> None:
+    """Caller-declared tenant must cover the tenant named in a
+    request body or query. 403: the caller asserted a tenant it
+    cannot act on."""
+    if caller is not None and not caller.sees(tenant_id):
+        raise ApiError(
+            403, f"caller is not scoped to tenant {tenant_id!r}"
+        )
+
+
+def _tenant_filter(caller: Caller | None, rows) -> list:
+    """List-endpoint view: admin sees all, operator sees its tenant."""
+    return [r for r in rows if caller is None or caller.sees(r.tenant_id)]
+
+
+def _resource_scoped(caller: Caller | None, tenant_id: str) -> None:
+    """Id-addressed resources hide rather than refuse cross-tenant
+    access — a 403 would reveal the row exists."""
+    if caller is not None and not caller.sees(tenant_id):
+        raise ApiError(404, "not found")
+
+
 def _routes(
     app: _App,
     method: str,
@@ -533,48 +580,64 @@ def _routes(
     body: dict[str, Any] | None,
     actor: str,
     license_token: str,
+    caller: Caller | None,
 ):
     if method == "GET" and path == "/healthz":
         head = app.engine.audit.head
         return 200, {"ok": True, "audit_head": head.digest if head else None}
     if method == "GET" and path == "/v1/tenants":
+        _admin_only(caller)
         return 200, {
             "tenants": [to_dict(t) for t in app.store.list_tenants()]
         }
     if method == "GET" and path == "/v1/wearers":
         tenant = (query.get("tenant") or [""])[0] or None
+        if caller is not None and caller.tenant_id is not None:
+            tenant = caller.tenant_id
         return 200, {
             "wearers": [to_dict(w) for w in app.store.list_wearers(tenant)]
         }
     if method == "GET" and path == "/v1/devices":
         return 200, {
-            "devices": [to_dict(d) for d in app.engine.devices.values()]
+            "devices": [
+                to_dict(d)
+                for d in _tenant_filter(caller, app.engine.devices.values())
+            ]
         }
     if method == "GET" and path == "/v1/lexicons":
+        # platform assets — visible to every authenticated caller
         return 200, {
             "lexicons": [to_dict(lx) for lx in app.engine.lexicons.values()]
         }
     if method == "GET" and path == "/v1/sessions":
         return 200, {
-            "sessions": [to_dict(s) for s in app.engine.sessions.values()]
+            "sessions": [
+                to_dict(s)
+                for s in _tenant_filter(caller, app.engine.sessions.values())
+            ]
         }
     if method == "GET" and path.startswith("/v1/sessions/"):
         sid = path.rsplit("/", 1)[-1]
         s = app.engine.sessions.get(sid)
         if s is None:
             raise ApiError(404, f"unknown session {sid}")
+        _resource_scoped(caller, s.tenant_id)
         return 200, to_dict(s)
     if method == "GET" and path.startswith("/v1/reports/"):
         rid = path.rsplit("/", 1)[-1]
         r = app.engine.reports.get(rid)
         if r is None:
             raise ApiError(404, f"unknown report {rid}")
+        _resource_scoped(caller, r.tenant_id)
         return 200, to_dict(r)
     if method == "POST" and path.endswith("/share") and path.startswith(
         "/v1/reports/"
     ):
         assert body is not None
         rid = path.split("/")[3]
+        r = app.engine.reports.get(rid)
+        if r is not None:
+            _resource_scoped(caller, r.tenant_id)
         token_in = str(body.get("license", "")) or license_token
         if not token_in:
             raise ApiError(400, "missing license token")
@@ -587,6 +650,9 @@ def _routes(
         tag = (query.get("tag") or [""])[0]
         if not wearer or not tag:
             raise ApiError(400, "calibration requires wearer + tag params")
+        w = app.store.get_wearer(wearer)
+        if w is not None:
+            _resource_scoped(caller, w.tenant_id)
         now = (query.get("now") or [""])[0] or datetime.now(
             UTC
         ).isoformat()
@@ -603,6 +669,11 @@ def _routes(
             raise ApiError(
                 400, 'expected {"record": <record doc>, "at": <iso8601>}'
             )
+        if path in ("/v1/tenants", "/v1/lexicons"):
+            # tenant roster + platform assets are admin surfaces
+            _admin_only(caller)
+        else:
+            _scoped(caller, str(record.get("tenant_id", "")))
         if path in ("/v1/tenants", "/v1/wearers"):
             kind = "Tenant" if path == "/v1/tenants" else "Wearer"
             return 201, to_dict(app._provision(kind, record, at, actor))
@@ -610,22 +681,33 @@ def _routes(
         return 201, to_dict(app._write_record(kind, record, at, actor))
     if method == "POST" and path == "/v1/sessions":
         assert body is not None
+        _scoped(caller, str(body.get("tenant_id", "")))
         return 201, to_dict(app.open_session(body, actor))
     if method == "POST" and path.endswith("/close") \
             and path.startswith("/v1/sessions/"):
         assert body is not None
         sid = path.split("/")[3]
+        s = app.engine.sessions.get(sid)
+        if s is not None:
+            _resource_scoped(caller, s.tenant_id)
         return 200, to_dict(app.close_session(sid, body, actor))
     if method == "POST" and path.endswith("/decode") \
             and path.startswith("/v1/sessions/"):
         assert body is not None
         sid = path.split("/")[3]
+        s = app.engine.sessions.get(sid)
+        if s is not None:
+            _resource_scoped(caller, s.tenant_id)
         return 201, to_dict(app.decode(sid, body, actor))
     if method == "POST" and path == "/v1/packs/install":
         assert body is not None
+        _admin_only(caller)
         return 201, app.install_pack(body, actor, license_token)
     if method == "POST" and path == "/v1/calibration/rounds":
         assert body is not None
+        s = app.engine.sessions.get(str(body.get("session_id", "")))
+        if s is not None:
+            _resource_scoped(caller, s.tenant_id)
         token_in = str(body.get("license", "")) or license_token
         if not token_in:
             raise ApiError(400, "missing license token")
@@ -650,6 +732,27 @@ def make_handler(app: _App):
             license_token = self.headers.get("X-License", "")
             path, _, qs = self.path.partition("?")
             query = parse_qs(qs)
+            # auth gate: /healthz is liveness, /v1/share/{token} is the
+            # public proof surface — everything else needs a caller
+            # token once auth is required. The token, not X-Actor, is
+            # then the audit actor source.
+            caller: Caller | None = None
+            public = path == "/healthz" or (
+                method == "GET" and path.startswith("/v1/share/")
+            )
+            if app.auth_required and not public:
+                scheme, _, cred = self.headers.get(
+                    "Authorization", ""
+                ).partition(" ")
+                if scheme.lower() != "bearer" or not cred:
+                    self._reply(401, {"error": "missing bearer token"})
+                    return
+                try:
+                    caller = verify_caller_token(cred, app.secret or "")
+                except AuthError as e:
+                    self._reply(401, {"error": str(e)})
+                    return
+                actor = caller.actor
             body: dict[str, Any] | None = None
             try:
                 if method == "POST":
@@ -660,7 +763,8 @@ def make_handler(app: _App):
                         raise ApiError(400, "request body must be a JSON object")
                 with app.lock:
                     status, payload = _routes(
-                        app, method, path, query, body, actor, license_token
+                        app, method, path, query, body, actor,
+                        license_token, caller,
                     )
             except json.JSONDecodeError as e:
                 status, payload = 400, {"error": f"bad JSON: {e}"}
@@ -691,8 +795,11 @@ def create_server(
     host: str = "127.0.0.1",
     port: int = 8321,
     secret: str | None = None,
+    auth_required: bool = False,
 ) -> ThreadingHTTPServer:
-    app = _App(store or MemoryStore(), secret=secret)
+    app = _App(
+        store or MemoryStore(), secret=secret, auth_required=auth_required
+    )
     return ThreadingHTTPServer((host, port), make_handler(app))
 
 
@@ -705,10 +812,23 @@ def main() -> None:
     parser.add_argument(
         "--secret",
         default=os.environ.get("SUBVOCAL_API_SECRET"),
-        help="signing secret for license tokens (env: SUBVOCAL_API_SECRET)",
+        help="signing secret for license + caller tokens "
+        "(env: SUBVOCAL_API_SECRET)",
+    )
+    parser.add_argument(
+        "--require-auth",
+        action="store_true",
+        default=os.environ.get("SUBVOCAL_API_AUTH") == "required",
+        help="require Authorization: Bearer caller tokens "
+        "(env: SUBVOCAL_API_AUTH=required)",
     )
     args = parser.parse_args()
-    httpd = create_server(host=args.host, port=args.port, secret=args.secret)
+    httpd = create_server(
+        host=args.host,
+        port=args.port,
+        secret=args.secret,
+        auth_required=args.require_auth,
+    )
     print(f"subvocal api listening on http://{args.host}:{args.port}")
     httpd.serve_forever()
 
