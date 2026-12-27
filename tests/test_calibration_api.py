@@ -92,6 +92,15 @@ class CalibrationApiTest(unittest.TestCase):
     def _session_id(self, wearer: str = "w-cal") -> str:
         type(self).n += 1
         n = type(self).n
+        _req(self.base, "POST", "/v1/tenants", {"record": {
+            "type": "Tenant", "id": "t-1", "slug": "t_1",
+            "display_name": "T1", "created_at": NOW,
+        }, "at": NOW})
+        s, r = _req(self.base, "POST", "/v1/wearers", {"record": {
+            "type": "Wearer", "id": wearer, "tenant_id": "t-1",
+            "external_ref": f"mrn-{wearer}", "display_name": wearer,
+        }, "at": NOW})
+        self.assertEqual(s, 201, r)
         dev = {
             "type": "Device", "id": f"d-cal-{n}", "tenant_id": "t-1",
             "serial": f"SV-CAL-{n}", "hardware_rev": "1.0",

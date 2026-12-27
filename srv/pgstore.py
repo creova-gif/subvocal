@@ -4,9 +4,9 @@ Optional dependency: ``psycopg`` is imported at module top — this module
 is only loaded by ``srv.run_pg`` and driver-gated tests, keeping
 ``srv.api`` and the core importable with zero third-party packages.
 
-Org rows (tenants/wearers) are provisioning data seeded via
-``db/seed_demo.sql``; FK violations surface as psycopg errors which the
-API layer maps to JSON 500 (never a dropped connection).
+Org rows (tenants/wearers) round-trip through this store so the API can
+enforce existence at session open on every backend (ADR-013); seed
+provisioning via ``db/seed_demo.sql`` still works unchanged.
 """
 from pathlib import Path
 from typing import Any
@@ -32,7 +32,9 @@ from src.schemas import (
     SessionStatus,
     SignalRef,
     SignalWindow,
+    Tenant,
     Utterance,
+    Wearer,
 )
 from srv.migrate import MIGRATIONS_DIR, Migration, apply_pending
 from srv.store import Store, StoredState
@@ -60,6 +62,94 @@ class PostgresStore(Store):
     ) -> tuple[Migration, ...]:
         """Apply pending db/migrations/ against this connection."""
         return apply_pending(self._conn, migrations_dir)
+
+    # -- org rows --------------------------------------------------
+
+    def put_tenant(self, t: Tenant) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO tenants (id, slug, display_name, created_at)"
+                " VALUES (%s, %s, %s, %s)",
+                (t.id, t.slug, t.display_name, t.created_at),
+            )
+
+    def get_tenant(self, tenant_id: str) -> Tenant | None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, slug, display_name, created_at"
+                " FROM tenants WHERE id = %s",
+                (tenant_id,),
+            )
+            row = cur.fetchone()
+        if row is None:
+            return None
+        return Tenant(
+            id=row[0], slug=row[1],
+            display_name=row[2], created_at=row[3],
+        )
+
+    def list_tenants(self) -> tuple[Tenant, ...]:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, slug, display_name, created_at"
+                " FROM tenants ORDER BY id"
+            )
+            rows = cur.fetchall()
+        return tuple(
+            Tenant(
+                id=r[0], slug=r[1],
+                display_name=r[2], created_at=r[3],
+            )
+            for r in rows
+        )
+
+    def put_wearer(self, w: Wearer) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO wearers"
+                " (id, tenant_id, external_ref, display_name)"
+                " VALUES (%s, %s, %s, %s)",
+                (w.id, w.tenant_id, w.external_ref, w.display_name),
+            )
+
+    def get_wearer(self, wearer_id: str) -> Wearer | None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, tenant_id, external_ref, display_name"
+                " FROM wearers WHERE id = %s",
+                (wearer_id,),
+            )
+            row = cur.fetchone()
+        if row is None:
+            return None
+        return Wearer(
+            id=row[0], tenant_id=row[1],
+            external_ref=row[2], display_name=row[3],
+        )
+
+    def list_wearers(
+        self, tenant_id: str | None = None
+    ) -> tuple[Wearer, ...]:
+        with self._conn.cursor() as cur:
+            if tenant_id is None:
+                cur.execute(
+                    "SELECT id, tenant_id, external_ref, display_name"
+                    " FROM wearers ORDER BY id"
+                )
+            else:
+                cur.execute(
+                    "SELECT id, tenant_id, external_ref, display_name"
+                    " FROM wearers WHERE tenant_id = %s ORDER BY id",
+                    (tenant_id,),
+                )
+            rows = cur.fetchall()
+        return tuple(
+            Wearer(
+                id=r[0], tenant_id=r[1],
+                external_ref=r[2], display_name=r[3],
+            )
+            for r in rows
+        )
 
     def put_device(self, d: Device) -> None:
         with self._conn.cursor() as cur:

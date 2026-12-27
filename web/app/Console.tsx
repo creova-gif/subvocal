@@ -14,6 +14,8 @@ import type {
   DecodeReport,
   DecodeRequest,
   Environment,
+  Tenant,
+  Wearer,
 } from "@/lib/schema";
 
 const ENVIRONMENTS: Environment[] = [
@@ -28,6 +30,8 @@ type LogEntry = { tag: string; text: string };
 export default function Console() {
   const [sessions, setSessions] = useState<CaptureSession[]>([]);
   const [lexicons, setLexicons] = useState<CommandLexicon[]>([]);
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [wearers, setWearers] = useState<Wearer[]>([]);
   const [auditHead, setAuditHead] = useState<string | null>(null);
   const [reports, setReports] = useState<Record<string, DecodeReport>>({});
   const [shares, setShares] = useState<Record<string, string>>({});
@@ -44,14 +48,18 @@ export default function Console() {
   }
 
   async function refresh() {
-    const [s, lx, h] = await Promise.all([
+    const [s, lx, h, tn, wr] = await Promise.all([
       fetch("/api/sessions", { cache: "no-store" }).then((r) => r.json()),
       fetch("/api/lexicons", { cache: "no-store" }).then((r) => r.json()),
       fetch("/api/health", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/api/tenants", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/api/wearers", { cache: "no-store" }).then((r) => r.json()),
     ]);
     setSessions(s.sessions ?? []);
     setLexicons(lx.lexicons ?? []);
     setAuditHead(h.audit_head ?? null);
+    setTenants(tn.tenants ?? []);
+    setWearers(wr.wearers ?? []);
   }
 
   useEffect(() => {
@@ -179,10 +187,17 @@ export default function Console() {
         <div className="toolbar">
           <label>
             tenant
-            <input
+            <select
               value={tenantId}
               onChange={(e) => setTenantId(e.target.value)}
-            />
+            >
+              {tenants.length === 0 && <option value={tenantId}>{tenantId}</option>}
+              {tenants.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.slug}
+                </option>
+              ))}
+            </select>
           </label>
           <label>
             device
@@ -193,10 +208,22 @@ export default function Console() {
           </label>
           <label>
             wearer
-            <input
+            <select
               value={wearerId}
               onChange={(e) => setWearerId(e.target.value)}
-            />
+            >
+              {wearers.filter((w) => w.tenant_id === tenantId)
+                .length === 0 && (
+                <option value={wearerId}>{wearerId}</option>
+              )}
+              {wearers
+                .filter((w) => w.tenant_id === tenantId)
+                .map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.display_name}
+                  </option>
+                ))}
+            </select>
           </label>
           <label>
             environment

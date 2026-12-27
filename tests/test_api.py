@@ -44,6 +44,28 @@ def device_doc() -> dict:
     }
 
 
+def tenant_doc(tid: str = "t-1") -> dict:
+    return {
+        "type": "Tenant", "id": tid, "slug": tid.replace("-", "_"),
+        "display_name": f"Tenant {tid}", "created_at": T,
+    }
+
+
+def wearer_doc(wid: str = "w-1", tid: str = "t-1") -> dict:
+    return {
+        "type": "Wearer", "id": wid, "tenant_id": tid,
+        "external_ref": f"mrn-{wid}", "display_name": f"Wearer {wid}",
+    }
+
+
+def provision_org(base: str, tid: str = "t-1",
+                  wid: str = "w-1") -> None:
+    _req(base, "POST", "/v1/tenants",
+         {"record": tenant_doc(tid), "at": T})
+    _req(base, "POST", "/v1/wearers",
+         {"record": wearer_doc(wid, tid), "at": T})
+
+
 def channels_doc() -> list[dict]:
     return [
         {"site": c.site.value, "gain": c.gain,
@@ -79,6 +101,7 @@ class ApiFixture(unittest.TestCase):
 
 class TestLifecycle(ApiFixture):
     def test_full_capture_loop_over_http(self):
+        provision_org(self.base)
         # enroll
         s, d = _req(self.base, "POST", "/v1/devices",
                     {"record": device_doc(), "at": T})
@@ -140,11 +163,11 @@ class TestLifecycle(ApiFixture):
         self.assertEqual(s, 200)
         self.assertTrue(health["ok"])
 
-        # store got the write-through rows
+        # store got the write-through rows (2 org + 5 engine events)
         self.assertIn(sid, self.store.sessions)
         self.assertIn(rep["id"], self.store.reports)
         self.assertEqual(len(self.store.signal_refs[sid]), 1)
-        self.assertEqual(len(self.store.audit_events), 5)
+        self.assertEqual(len(self.store.audit_events), 7)
 
 
 class TestValidation(ApiFixture):
@@ -155,6 +178,8 @@ class TestValidation(ApiFixture):
         self.assertEqual(s, 404, e)
 
     def test_cross_tenant_session_rejected(self):
+        provision_org(self.base)
+        provision_org(self.base, tid="t-OTHER", wid="w-other")
         s, _ = _req(self.base, "POST", "/v1/devices",
                     {"record": device_doc(), "at": T})
         s, e = _req(self.base, "POST", "/v1/sessions", {
@@ -167,6 +192,7 @@ class TestValidation(ApiFixture):
         self.assertIn("isolation", e["error"])
 
     def test_close_requires_refs(self):
+        provision_org(self.base)
         s, _ = _req(self.base, "POST", "/v1/devices",
                     {"record": device_doc(), "at": T})
         s, sess = _req(self.base, "POST", "/v1/sessions", {
@@ -180,6 +206,7 @@ class TestValidation(ApiFixture):
         self.assertEqual(s, 409, e)
 
     def test_bad_decoder_profile_400(self):
+        provision_org(self.base)
         s, _ = _req(self.base, "POST", "/v1/devices",
                     {"record": device_doc(), "at": T})
         s, sess = _req(self.base, "POST", "/v1/sessions", {
@@ -201,6 +228,82 @@ class TestValidation(ApiFixture):
                         "hypotheses": [], "created_at": T,
                     })
         self.assertEqual(s, 400, e)
+
+
+class TestProvisioning(ApiFixture):
+    def test_provision_tenant_and_wearer(self):
+        s, t = _req(self.base, "POST", "/v1/tenants",
+                    {"record": tenant_doc("t-prov"), "at": T})
+        self.assertEqual(s, 201, t)
+        s, w = _req(self.base, "POST", "/v1/wearers",
+                    {"record": wearer_doc("w-prov", "t-prov"), "at": T})
+        self.assertEqual(s, 201, w)
+        s, ts = _req(self.base, "GET", "/v1/tenants")
+        self.assertIn("t-prov", {x["id"] for x in ts["tenants"]})
+        s, ws = _req(self.base, "GET", "/v1/wearers?tenant=t-prov")
+        self.assertEqual([w["id"] for w in ws["wearers"]], ["w-prov"])
+        # audit attestation for both rows
+        actions = {e.action for e in self.store.audit_events[-2:]}
+        self.assertEqual(
+            actions, {"tenant.provisioned", "wearer.enrolled"}
+        )
+
+    def test_wearer_requires_known_tenant(self):
+        s, e = _req(self.base, "POST", "/v1/wearers",
+                    {"record": wearer_doc("w-orphan", "t-GHOST"), "at": T})
+        self.assertEqual(s, 404, e)
+
+    def test_conflicting_provision_409s(self):
+        s, _ = _req(self.base, "POST", "/v1/tenants",
+                    {"record": tenant_doc("t-dup"), "at": T})
+        self.assertEqual(s, 201)
+        # identical re-post is idempotent
+        s, _ = _req(self.base, "POST", "/v1/tenants",
+                    {"record": tenant_doc("t-dup"), "at": T})
+        self.assertEqual(s, 201)
+        changed = dict(tenant_doc("t-dup"), display_name="Other Name")
+        s, e = _req(self.base, "POST", "/v1/tenants",
+                    {"record": changed, "at": T})
+        self.assertEqual(s, 409, e)
+
+    def test_session_requires_provisioned_org_rows(self):
+        s, _ = _req(self.base, "POST", "/v1/devices",
+                    {"record": device_doc(), "at": T})
+        s, e = _req(self.base, "POST", "/v1/sessions", {
+            "tenant_id": "t-GHOST", "device_id": "d-1",
+            "wearer_id": "w-1", "environment": "factory",
+            "channels": channels_doc(),
+            "started_at": "2026-12-26T10:20:00Z",
+        })
+        self.assertEqual(s, 404, e)
+        self.assertIn("unknown tenant", e["error"])
+        _req(self.base, "POST", "/v1/tenants",
+             {"record": tenant_doc("t-2"), "at": T})
+        s, e = _req(self.base, "POST", "/v1/sessions", {
+            "tenant_id": "t-2", "device_id": "d-1",
+            "wearer_id": "w-GHOST", "environment": "factory",
+            "channels": channels_doc(),
+            "started_at": "2026-12-26T10:20:00Z",
+        })
+        self.assertEqual(s, 404, e)
+        self.assertIn("unknown wearer", e["error"])
+
+    def test_cross_tenant_wearer_rejected(self):
+        provision_org(self.base, tid="t-a", wid="w-a")
+        s, _ = _req(self.base, "POST", "/v1/tenants",
+                    {"record": tenant_doc("t-b"), "at": T})
+        dev = dict(device_doc(), id="d-b", serial="SV-B-1",
+                   tenant_id="t-b")
+        s, _ = _req(self.base, "POST", "/v1/devices",
+                    {"record": dev, "at": T})
+        s, e = _req(self.base, "POST", "/v1/sessions", {
+            "tenant_id": "t-b", "device_id": "d-b",
+            "wearer_id": "w-a", "environment": "clinic",
+            "channels": channels_doc(),
+            "started_at": "2026-12-26T10:21:00Z",
+        })
+        self.assertEqual(s, 409, e)
+        self.assertIn("isolation", e["error"])
 
 
 class TestPackInstall(ApiFixture):

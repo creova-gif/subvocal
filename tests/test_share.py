@@ -83,6 +83,14 @@ class ShareTestCase(unittest.TestCase):
     def _report_id(self) -> str:
         # deterministic ids → vary started_at per call
         type(self).n += 1
+        _req(self.base, "POST", "/v1/tenants", {"record": {
+            "type": "Tenant", "id": "t-1", "slug": "t_1",
+            "display_name": "T1", "created_at": NOW,
+        }, "at": NOW})
+        _req(self.base, "POST", "/v1/wearers", {"record": {
+            "type": "Wearer", "id": "w-1", "tenant_id": "t-1",
+            "external_ref": "mrn-w-1", "display_name": "W1",
+        }, "at": NOW})
         started = f"2026-12-26T10:{type(self).n % 60:02d}:00Z"
         dev = dict(device_doc(), id=f"d-share-{type(self).n}",
                    serial=f"SV-SHARE-{type(self).n}")

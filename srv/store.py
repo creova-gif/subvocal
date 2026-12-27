@@ -8,10 +8,10 @@ implementations exist:
 - ``srv.pgstore.PostgresStore`` — psycopg-backed, mirrors
   ``db/schema.sql`` (optional ``psycopg`` dependency).
 
-Org scaffolding rows (tenants/wearers) are intentionally not part of
-this surface: the engine never sees them, and in Postgres they are
-seeded provisioning data (``db/seed_demo.sql``) — FK enforcement is
-the database's job, not the store's.
+Org scaffolding rows (tenants/wearers) are store-side state: the
+engine never models them, but the API enforces their existence at
+session open on every backend — matching the Postgres FK posture
+(ADR-013). ``db/seed_demo.sql`` still covers seed provisioning.
 """
 from typing import NamedTuple, Protocol
 
@@ -23,7 +23,9 @@ from src.schemas import (
     DecodeReport,
     Device,
     SignalRef,
+    Tenant,
     Utterance,
+    Wearer,
 )
 
 
@@ -42,6 +44,20 @@ class StoredState(NamedTuple):
 
 class Store(Protocol):
     """Write-through persistence for engine transitions."""
+
+    def put_tenant(self, tenant: Tenant) -> None: ...
+
+    def get_tenant(self, tenant_id: str) -> Tenant | None: ...
+
+    def list_tenants(self) -> tuple[Tenant, ...]: ...
+
+    def put_wearer(self, wearer: Wearer) -> None: ...
+
+    def get_wearer(self, wearer_id: str) -> Wearer | None: ...
+
+    def list_wearers(
+        self, tenant_id: str | None = None
+    ) -> tuple[Wearer, ...]: ...
 
     def put_device(self, device: Device) -> None: ...
 
@@ -86,6 +102,8 @@ class MemoryStore:
     """In-process store — dev server + test double."""
 
     def __init__(self) -> None:
+        self.tenants: dict[str, Tenant] = {}
+        self.wearers: dict[str, Wearer] = {}
         self.devices: dict[str, Device] = {}
         self.lexicons: dict[str, CommandLexicon] = {}
         self.sessions: dict[str, CaptureSession] = {}
@@ -97,6 +115,29 @@ class MemoryStore:
         self.calibration_rounds: dict[
             tuple[str, int], tuple[CalibrationRound, str, str, str]
         ] = {}
+
+    def put_tenant(self, tenant: Tenant) -> None:
+        self.tenants[tenant.id] = tenant
+
+    def get_tenant(self, tenant_id: str) -> Tenant | None:
+        return self.tenants.get(tenant_id)
+
+    def list_tenants(self) -> tuple[Tenant, ...]:
+        return tuple(self.tenants.values())
+
+    def put_wearer(self, wearer: Wearer) -> None:
+        self.wearers[wearer.id] = wearer
+
+    def get_wearer(self, wearer_id: str) -> Wearer | None:
+        return self.wearers.get(wearer_id)
+
+    def list_wearers(
+        self, tenant_id: str | None = None
+    ) -> tuple[Wearer, ...]:
+        return tuple(
+            w for w in self.wearers.values()
+            if tenant_id is None or w.tenant_id == tenant_id
+        )
 
     def put_device(self, device: Device) -> None:
         self.devices[device.id] = device

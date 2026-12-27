@@ -172,9 +172,9 @@ def main() -> None:
             print(f"pending  {m.version}_{m.name}")
         return
     if args.check:
-        todo = pending(conn)
-        if todo:
-            names = ", ".join(f"{m.version}_{m.name}" for m in todo)
+        behind = pending(conn)
+        if behind:
+            names = ", ".join(f"{m.version}_{m.name}" for m in behind)
             parser.exit(1, f"pending migrations: {names}\n")
         print("schema up to date")
         return

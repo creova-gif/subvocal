@@ -101,6 +101,75 @@ class _App:
             return lex
         raise ApiError(400, f"unknown record kind {kind}")
 
+    def _provision(self, kind: str, doc: dict[str, Any],
+                   at: str, actor: str):
+        """Org-row writes (tenants/wearers) — store-side state the
+        engine never models; audit is appended directly, same posture
+        as calibration rounds. Re-posting identical content is
+        idempotent; conflicting content for an existing id 409s."""
+        if kind == "Tenant":
+            t = _typed(doc, "Tenant")
+            existing = self.store.get_tenant(t.id)
+            if existing is not None:
+                if existing == t:
+                    return existing
+                raise ApiError(
+                    409, f"tenant {t.id} already provisioned "
+                    "with different content"
+                )
+            since = len(self.engine.audit)
+            self.engine.audit.append(
+                at=at, actor=actor,
+                action="tenant.provisioned",
+                entity_type="Tenant", entity_id=t.id,
+                tenant_id=t.id,
+                payload={"slug": t.slug},
+            )
+            self.store.append_audit(_new_events(self.engine, since))
+            self.store.put_tenant(t)
+            return t
+        if kind == "Wearer":
+            w = _typed(doc, "Wearer")
+            if self.store.get_tenant(w.tenant_id) is None:
+                raise ApiError(404, f"unknown tenant {w.tenant_id}")
+            existing_w = self.store.get_wearer(w.id)
+            if existing_w is not None:
+                if existing_w == w:
+                    return existing_w
+                raise ApiError(
+                    409, f"wearer {w.id} already provisioned "
+                    "with different content"
+                )
+            since = len(self.engine.audit)
+            self.engine.audit.append(
+                at=at, actor=actor,
+                action="wearer.enrolled",
+                entity_type="Wearer", entity_id=w.id,
+                tenant_id=w.tenant_id,
+                payload={"external_ref": w.external_ref},
+            )
+            self.store.append_audit(_new_events(self.engine, since))
+            self.store.put_wearer(w)
+            return w
+        raise ApiError(400, f"unknown provisioning kind {kind}")
+
+    def _require_org_row(self, tenant_id: str, wearer_id: str) -> None:
+        """open_session references must exist — the same check the
+        Postgres FK would do, enforced here so MemoryStore and
+        PostgresStore answer identically (404 unknown, 409 isolation)."""
+        if self.store.get_tenant(tenant_id) is None:
+            raise ApiError(404, f"unknown tenant {tenant_id}")
+        wearer = self.store.get_wearer(wearer_id)
+        if wearer is None:
+            raise ApiError(404, f"unknown wearer {wearer_id}")
+        if wearer.tenant_id != tenant_id:
+            raise ApiError(
+                409,
+                f"wearer {wearer_id} belongs to tenant "
+                f"{wearer.tenant_id!r}, not {tenant_id!r} "
+                "— isolation violation",
+            )
+
     def open_session(self, body: dict[str, Any], actor: str):
         for k in ("tenant_id", "device_id", "wearer_id",
                   "environment", "channels", "started_at"):
@@ -116,6 +185,9 @@ class _App:
         # channel specs share the session wire shape — coerce via a
         # throwaway doc so enum + validation rules stay centralized
         sess_probe = _typed(channels_doc, "CaptureSession")
+        self._require_org_row(
+            str(body["tenant_id"]), str(body["wearer_id"])
+        )
         since = len(self.engine.audit)
         sess = self.engine.open_session(
             tenant_id=str(body["tenant_id"]),
@@ -465,6 +537,15 @@ def _routes(
     if method == "GET" and path == "/healthz":
         head = app.engine.audit.head
         return 200, {"ok": True, "audit_head": head.digest if head else None}
+    if method == "GET" and path == "/v1/tenants":
+        return 200, {
+            "tenants": [to_dict(t) for t in app.store.list_tenants()]
+        }
+    if method == "GET" and path == "/v1/wearers":
+        tenant = (query.get("tenant") or [""])[0] or None
+        return 200, {
+            "wearers": [to_dict(w) for w in app.store.list_wearers(tenant)]
+        }
     if method == "GET" and path == "/v1/devices":
         return 200, {
             "devices": [to_dict(d) for d in app.engine.devices.values()]
@@ -512,7 +593,9 @@ def _routes(
         return 200, app.calibration_report(
             wearer, tag, license_token, now
         )
-    if method == "POST" and path in ("/v1/devices", "/v1/lexicons"):
+    if method == "POST" and path in (
+        "/v1/devices", "/v1/lexicons", "/v1/tenants", "/v1/wearers",
+    ):
         assert body is not None
         record = body.get("record", body)
         at = body.get("at")
@@ -520,6 +603,9 @@ def _routes(
             raise ApiError(
                 400, 'expected {"record": <record doc>, "at": <iso8601>}'
             )
+        if path in ("/v1/tenants", "/v1/wearers"):
+            kind = "Tenant" if path == "/v1/tenants" else "Wearer"
+            return 201, to_dict(app._provision(kind, record, at, actor))
         kind = "Device" if path == "/v1/devices" else "CommandLexicon"
         return 201, to_dict(app._write_record(kind, record, at, actor))
     if method == "POST" and path == "/v1/sessions":
