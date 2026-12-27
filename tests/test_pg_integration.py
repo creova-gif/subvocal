@@ -23,6 +23,7 @@ import pytest
 psycopg = pytest.importorskip("psycopg")  # driver gate
 
 from benchmarks.corpus import baseline_lexicon, factory_channels
+from ee.license import Tier, issue_license
 from src.audit import AuditEvent, AuditLog
 from src.schemas import to_dict
 from srv.api import create_server
@@ -31,6 +32,8 @@ from srv.pgstore import PostgresStore
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_SQL = (REPO_ROOT / "db" / "schema.sql").read_text()
 SEED_SQL = (REPO_ROOT / "db" / "seed_demo.sql").read_text()
+
+SECRET = "-".join(("pg", "it", "secret"))  # noqa: FLY002
 
 DSN = os.environ.get("SUBVOCAL_TEST_DSN")
 pytestmark = pytest.mark.skipif(
@@ -60,6 +63,15 @@ def _req(base: str, method: str, path: str, body=None,
         return e.code, json.loads(e.read())
 
 
+def _license_token() -> str:
+    return issue_license(
+        licensee="it", tier=Tier.ENTERPRISE,
+        issued_at="2026-12-01T00:00:00Z",
+        expires_at="2027-12-01T00:00:00Z",
+        secret=SECRET,
+    )
+
+
 def _count(conn, table: str) -> int:
     with conn.cursor() as cur:
         return cur.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
@@ -86,7 +98,8 @@ class TestLivePostgres(unittest.TestCase):
         with cls.conn.cursor() as cur:
             for t in (
                 "decoder_metrics", "decode_reports", "utterances",
-                "signal_refs", "channel_specs", "capture_sessions",
+                "signal_refs", "channel_specs", "calibration_rounds",
+                "capture_sessions",
                 "command_lexicons", "devices", "audit_events",
             ):
                 cur.execute(f"DELETE FROM {t}")
@@ -140,11 +153,25 @@ class TestLivePostgres(unittest.TestCase):
             "result_tag": "pilot",
         })
         assert s == 201, rep
+        # one labeled calibration round on the decoded session — proves
+        # the jsonb round-trip through PostgresStore
+        s, cal = _req(base, "POST", "/v1/calibration/rounds", {
+            "session_id": sid,
+            "ordinal": 1,
+            "hypotheses": [{
+                "window_start_ms": 0, "window_end_ms": 1000,
+                "transcript": "acknowledge alert", "confidence": 0.9,
+            }],
+            "expected": ["acknowledge"],
+            "recorded_at": "2026-12-26T10:15:00Z",
+            "license": _license_token(),
+        })
+        assert s == 201, cal
         return str(rep["id"])
 
     def test_full_lifecycle_persists_everything(self):
         store = PostgresStore(self.conn)
-        httpd = create_server(store, port=0)
+        httpd = create_server(store, port=0, secret=SECRET)
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
         base = f"http://127.0.0.1:{httpd.server_address[1]}"
@@ -165,7 +192,16 @@ class TestLivePostgres(unittest.TestCase):
         self.assertEqual(_count(self.conn, "utterances"), 2)
         self.assertEqual(_count(self.conn, "decode_reports"), 1)
         self.assertEqual(_count(self.conn, "decoder_metrics"), 4)
-        self.assertEqual(_count(self.conn, "audit_events"), 5)
+        self.assertEqual(_count(self.conn, "calibration_rounds"), 1)
+        self.assertEqual(_count(self.conn, "audit_events"), 6)
+
+        # the jsonb round reconstructs to a usable CalibrationRound
+        rounds = store.list_calibration_rounds("demo-wearer")
+        self.assertEqual(len(rounds), 1)
+        self.assertEqual(rounds[0].index, 1)
+        self.assertEqual(
+            rounds[0].hypotheses[0].transcript, "acknowledge alert"
+        )
 
         # the stored audit chain re-verifies end-to-end
         with self.conn.cursor() as cur:
@@ -189,12 +225,13 @@ class TestLivePostgres(unittest.TestCase):
             [
                 "device.enrolled", "lexicon.registered",
                 "session.opened", "session.closed", "session.decoded",
+                "calibration.round.recorded",
             ],
         )
 
     def test_restart_rehydrates_from_postgres(self):
         store = PostgresStore(self.conn)
-        httpd = create_server(store, port=0)
+        httpd = create_server(store, port=0, secret=SECRET)
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
         base = f"http://127.0.0.1:{httpd.server_address[1]}"

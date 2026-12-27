@@ -113,6 +113,25 @@ CREATE TABLE IF NOT EXISTS decoder_metrics (
     PRIMARY KEY (report_id, name)
 );
 
+-- Per-user calibration rounds (ADR-005 ee boundary): labeled decode
+-- rounds persisted so ee.calibration.calibrate runs over durable data.
+-- session_id is provenance and supplies the tenant/wearer binding;
+-- (wearer_id, ordinal) is the round's identity in the wearer's 5-round
+-- set. Upsert = latest write wins; the audit chain attests every write
+-- so corrections stay honest.
+CREATE TABLE IF NOT EXISTS calibration_rounds (
+    wearer_id   text NOT NULL,
+    ordinal     integer NOT NULL,
+    session_id  text NOT NULL REFERENCES capture_sessions(id),
+    tenant_id   text NOT NULL REFERENCES tenants(id),
+    hypotheses  jsonb NOT NULL,
+    expected    jsonb NOT NULL,
+    recorded_at text NOT NULL,
+    PRIMARY KEY (wearer_id, ordinal)
+);
+CREATE INDEX IF NOT EXISTS calibration_rounds_tenant_idx ON calibration_rounds (tenant_id);
+CREATE INDEX IF NOT EXISTS calibration_rounds_wearer_idx ON calibration_rounds (wearer_id);
+
 -- Hash-chained audit trail (ADR-003): seq + digest links.
 CREATE TABLE IF NOT EXISTS audit_events (
     seq          bigint PRIMARY KEY,

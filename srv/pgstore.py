@@ -13,7 +13,9 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from ee.calibration import CalibrationRound
 from src.audit import AuditEvent
+from src.engine import DecodeHypothesis
 from src.schemas import (
     CaptureSession,
     ChannelSpec,
@@ -166,6 +168,71 @@ class PostgresStore(Store):
                      e.prev_digest, e.digest)
                     for e in events
                 ],
+            )
+
+    def put_calibration_round(
+        self,
+        *,
+        session_id: str,
+        wearer_id: str,
+        tenant_id: str,
+        round: CalibrationRound,
+        recorded_at: str,
+    ) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO calibration_rounds"
+                " (wearer_id, ordinal, session_id, tenant_id,"
+                "  hypotheses, expected, recorded_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (wearer_id, ordinal) DO UPDATE SET"
+                "  session_id = EXCLUDED.session_id,"
+                "  tenant_id = EXCLUDED.tenant_id,"
+                "  hypotheses = EXCLUDED.hypotheses,"
+                "  expected = EXCLUDED.expected,"
+                "  recorded_at = EXCLUDED.recorded_at",
+                (
+                    wearer_id, round.index, session_id, tenant_id,
+                    Jsonb([
+                        {
+                            "window_start_ms": h.window_start_ms,
+                            "window_end_ms": h.window_end_ms,
+                            "transcript": h.transcript,
+                            "confidence": h.confidence,
+                        }
+                        for h in round.hypotheses
+                    ]),
+                    Jsonb([e.value if e else None for e in round.expected]),
+                    recorded_at,
+                ),
+            )
+
+    def list_calibration_rounds(
+        self, wearer_id: str
+    ) -> tuple[CalibrationRound, ...]:
+        with self._conn.cursor() as cur:
+            return tuple(
+                CalibrationRound(
+                    index=r[0],
+                    hypotheses=tuple(
+                        DecodeHypothesis(
+                            window_start_ms=h["window_start_ms"],
+                            window_end_ms=h["window_end_ms"],
+                            transcript=h["transcript"],
+                            confidence=h["confidence"],
+                        )
+                        for h in r[1]
+                    ),
+                    expected=tuple(
+                        CommandKind(e) if e else None for e in r[2]
+                    ),
+                )
+                for r in cur.execute(
+                    "SELECT ordinal, hypotheses, expected"
+                    " FROM calibration_rounds WHERE wearer_id = %s"
+                    " ORDER BY ordinal",
+                    (wearer_id,),
+                ).fetchall()
             )
 
     def load_state(self) -> StoredState:

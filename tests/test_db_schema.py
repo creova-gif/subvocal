@@ -32,6 +32,9 @@ SCALAR_ONLY: dict[str, set[str]] = {
 }
 WINDOW_FIELDS = {"window"}  # -> start_ms / end_ms
 
+# non-record tables outside the src/schemas parity contract
+EE_TABLES = {"calibration_rounds"}
+
 
 def table_columns(sql: str) -> dict[str, set[str]]:
     tables: dict[str, set[str]] = {}
@@ -87,7 +90,16 @@ class TestSchemaParity(unittest.TestCase):
 
     def test_no_orphan_tables(self):
         mapped = {t for t, _, _ in TABLE_MAP.values()}
-        self.assertEqual(set(self.tables) - mapped, set())
+        self.assertEqual(set(self.tables) - mapped - EE_TABLES, set())
+
+    def test_calibration_rounds_columns(self):
+        # ee-boundary table (not a src record): rounds keyed by wearer,
+        # session bound for tenant derivation
+        self.assertEqual(
+            self.tables["calibration_rounds"],
+            {"wearer_id", "ordinal", "session_id", "tenant_id",
+             "hypotheses", "expected", "recorded_at"},
+        )
 
     def test_audit_chain_columns_present(self):
         cols = self.tables["audit_events"]
@@ -98,6 +110,7 @@ class TestSchemaParity(unittest.TestCase):
         for table in (
             "devices", "wearers", "capture_sessions",
             "utterances", "decode_reports", "audit_events",
+            "calibration_rounds",
         ):
             with self.subTest(table=table):
                 self.assertIn(f"{table}_tenant_idx", sql)

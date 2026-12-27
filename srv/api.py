@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs
 
+from ee.calibration import CalibrationRound, calibrate
 from ee.license import (
     Feature,
     LicenseError,
@@ -29,6 +30,7 @@ from ee.packs import LanguagePack, install_pack
 from src.audit import AuditEvent
 from src.engine import DecodeHypothesis, Engine, EngineError
 from src.schemas import (
+    CommandKind,
     DecoderProfile,
     ResultTag,
     SchemaError,
@@ -298,6 +300,95 @@ class _App:
         )
         return proof_of_decode_doc(report, attestation=attestation)
 
+    def record_calibration_round(
+        self, body: dict[str, Any], actor: str, license_token: str
+    ) -> dict[str, Any]:
+        for k in ("session_id", "ordinal", "hypotheses", "expected"):
+            if k not in body:
+                raise ApiError(400, f"missing field {k}")
+        session = self.engine.sessions.get(str(body["session_id"]))
+        if session is None:
+            raise ApiError(404, f"unknown session {body['session_id']}")
+        if not self.secret:
+            raise ApiError(
+                403, "license verification is not configured on this deployment"
+            )
+        now = str(body.get("recorded_at", "")) or datetime.now(
+            UTC
+        ).isoformat()
+        try:
+            lic = verify_license(license_token, self.secret, now=now)
+            require_feature(lic, Feature.CALIBRATED_PROFILES)
+        except LicenseError as e:
+            raise ApiError(403, str(e)) from e
+        hyps, expected = _parse_labeled_round(body)
+        try:
+            round_ = CalibrationRound(
+                index=int(body["ordinal"]),
+                hypotheses=tuple(hyps),
+                expected=tuple(expected),
+            )
+        except (SchemaError, TypeError, ValueError) as e:
+            raise ApiError(400, f"invalid round: {e}") from e
+        # audit-first: a failed write below can't gap the chain
+        since = len(self.engine.audit)
+        self.engine.audit.append(
+            at=now,
+            actor=actor,
+            action="calibration.round.recorded",
+            entity_type="calibration_round",
+            entity_id=f"{session.wearer_id}:{round_.index}",
+            tenant_id=session.tenant_id,
+            payload={"session_id": session.id},
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        self.store.put_calibration_round(
+            session_id=session.id,
+            wearer_id=session.wearer_id,
+            tenant_id=session.tenant_id,
+            round=round_,
+            recorded_at=now,
+        )
+        return {
+            "recorded": f"{session.wearer_id}:{round_.index}",
+            "session_id": session.id,
+        }
+
+    def calibration_report(
+        self, wearer_id: str, tag: str, license_token: str, now: str
+    ) -> dict[str, Any]:
+        if not self.secret:
+            raise ApiError(
+                403, "license verification is not configured on this deployment"
+            )
+        try:
+            lic = verify_license(license_token, self.secret, now=now)
+            require_feature(lic, Feature.CALIBRATED_PROFILES)
+        except LicenseError as e:
+            raise ApiError(403, str(e)) from e
+        result_tag = _enum(ResultTag, tag, "tag")
+        rounds = self.store.list_calibration_rounds(wearer_id)
+        try:
+            rep = calibrate(
+                wearer_id, rounds, lic, result_tag=result_tag
+            )
+        except SchemaError as e:
+            raise ApiError(400, str(e)) from e
+        return {
+            "wearer_id": rep.wearer_id,
+            "result_tag": rep.result_tag.value,
+            "rounds": [
+                {
+                    "index": r.index, "n": r.n,
+                    "accuracy": r.accuracy,
+                    "mean_confidence": r.mean_confidence,
+                }
+                for r in rep.rounds
+            ],
+            "accuracy_gain": rep.accuracy_gain,
+            "confidence_drift": rep.confidence_drift,
+        }
+
 
 def report_utterances(engine: Engine, report) -> tuple:
     """Utterances evidenced by this report's metrics — the rows decode
@@ -325,6 +416,36 @@ def _typed(doc: dict[str, Any], type_name: str):
     return obj
 
 
+def _parse_labeled_round(body: dict[str, Any]):
+    """Parse a calibration round's hypotheses + expected labels."""
+    hyps_raw, exp_raw = body["hypotheses"], body["expected"]
+    if not isinstance(hyps_raw, list) or not isinstance(exp_raw, list):
+        raise ApiError(400, "hypotheses and expected must be lists")
+    hyps: list[DecodeHypothesis] = []
+    for i, h in enumerate(hyps_raw):
+        if not isinstance(h, dict):
+            raise ApiError(400, f"hypotheses[{i}] must be an object")
+        try:
+            hyps.append(DecodeHypothesis(
+                window_start_ms=int(h["window_start_ms"]),
+                window_end_ms=int(h["window_end_ms"]),
+                transcript=str(h["transcript"]),
+                confidence=float(h["confidence"]),
+            ))
+        except (KeyError, TypeError, ValueError) as e:
+            raise ApiError(400, f"hypotheses[{i}] invalid: {e}") from e
+    expected: list[CommandKind | None] = []
+    for i, kind in enumerate(exp_raw):
+        if kind is None:
+            expected.append(None)
+            continue
+        try:
+            expected.append(CommandKind(str(kind)))
+        except ValueError:
+            raise ApiError(400, f"expected[{i}] invalid kind {kind!r}") from None
+    return hyps, expected
+
+
 def _enum(tp: type, value: str, name: str):
     try:
         return tp(value)
@@ -341,7 +462,6 @@ def _routes(
     actor: str,
     license_token: str,
 ):
-    del query
     if method == "GET" and path == "/healthz":
         head = app.engine.audit.head
         return 200, {"ok": True, "audit_head": head.digest if head else None}
@@ -381,6 +501,17 @@ def _routes(
         return 201, app.share_report(rid, token_in, now)
     if method == "GET" and path.startswith("/v1/share/"):
         return 200, app.public_proof(path.rsplit("/", 1)[-1])
+    if method == "GET" and path == "/v1/calibration":
+        wearer = (query.get("wearer") or [""])[0]
+        tag = (query.get("tag") or [""])[0]
+        if not wearer or not tag:
+            raise ApiError(400, "calibration requires wearer + tag params")
+        now = (query.get("now") or [""])[0] or datetime.now(
+            UTC
+        ).isoformat()
+        return 200, app.calibration_report(
+            wearer, tag, license_token, now
+        )
     if method == "POST" and path in ("/v1/devices", "/v1/lexicons"):
         assert body is not None
         record = body.get("record", body)
@@ -407,6 +538,12 @@ def _routes(
     if method == "POST" and path == "/v1/packs/install":
         assert body is not None
         return 201, app.install_pack(body, actor, license_token)
+    if method == "POST" and path == "/v1/calibration/rounds":
+        assert body is not None
+        token_in = str(body.get("license", "")) or license_token
+        if not token_in:
+            raise ApiError(400, "missing license token")
+        return 201, app.record_calibration_round(body, actor, token_in)
     raise ApiError(404, f"{method} {path}")
 
 

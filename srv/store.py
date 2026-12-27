@@ -15,6 +15,7 @@ the database's job, not the store's.
 """
 from typing import NamedTuple, Protocol
 
+from ee.calibration import CalibrationRound
 from src.audit import AuditEvent
 from src.schemas import (
     CaptureSession,
@@ -58,6 +59,24 @@ class Store(Protocol):
 
     def append_audit(self, events: tuple[AuditEvent, ...]) -> None: ...
 
+    def put_calibration_round(
+        self,
+        *,
+        session_id: str,
+        wearer_id: str,
+        tenant_id: str,
+        round: CalibrationRound,
+        recorded_at: str,
+    ) -> None:
+        """Upsert one labeled round (wearer_id, index) — latest wins."""
+        ...
+
+    def list_calibration_rounds(
+        self, wearer_id: str
+    ) -> tuple[CalibrationRound, ...]:
+        """All recorded rounds for a wearer, ordered by index."""
+        ...
+
     def load_state(self) -> StoredState:
         """Full read for engine rehydration on boot."""
         ...
@@ -74,6 +93,10 @@ class MemoryStore:
         self.utterances: dict[str, Utterance] = {}
         self.reports: dict[str, DecodeReport] = {}
         self.audit_events: list[AuditEvent] = []
+        # (wearer_id, index) -> (round, session_id, tenant_id, recorded_at)
+        self.calibration_rounds: dict[
+            tuple[str, int], tuple[CalibrationRound, str, str, str]
+        ] = {}
 
     def put_device(self, device: Device) -> None:
         self.devices[device.id] = device
@@ -97,6 +120,28 @@ class MemoryStore:
 
     def append_audit(self, events: tuple[AuditEvent, ...]) -> None:
         self.audit_events.extend(events)
+
+    def put_calibration_round(
+        self,
+        *,
+        session_id: str,
+        wearer_id: str,
+        tenant_id: str,
+        round: CalibrationRound,
+        recorded_at: str,
+    ) -> None:
+        self.calibration_rounds[(wearer_id, round.index)] = (
+            round, session_id, tenant_id, recorded_at,
+        )
+
+    def list_calibration_rounds(
+        self, wearer_id: str
+    ) -> tuple[CalibrationRound, ...]:
+        return tuple(
+            r for (w, _), (r, _s, _t, _at) in
+            sorted(self.calibration_rounds.items())
+            if w == wearer_id
+        )
 
     def load_state(self) -> StoredState:
         return StoredState(
