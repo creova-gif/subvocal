@@ -13,3 +13,4 @@
   - [x] Live-Postgres integration test (`SUBVOCAL_TEST_DSN` gate, CI postgres:16 service) — caught seed-ordering and session-id collision issues the fake could not
   - [x] License-gated public proof-of-decode pages — `srv/share.py` HMAC tokens, `POST /v1/reports/{id}/share` + public `GET /v1/share/{token}`, `srv/mint_license.py` vendor CLI — ADR-009
   - [x] Outcome-calibration pipeline — `calibration_rounds` table, `Store.put/list_calibration_rounds`, license-gated `POST /v1/calibration/rounds` + `GET /v1/calibration` — ADR-010
+  - [x] Field console — `web/` Next.js 15 app (ops console + public `/proof/[token]` page), BFF API proxies (license + actor server-side), `lib/capture.ts` client-side SHA-256 SignalRef hashing, `lib/schema.ts` TS mirror pinned by `tests/test_web_contract.py` — ADR-011

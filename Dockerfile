@@ -11,8 +11,9 @@ COPY srv/ ./srv/
 
 FROM base AS test
 COPY tests/ ./tests/
-# db/ DDL is part of the contract surface verified by tests
+# db/ + web/ sources are part of the contract surface verified by tests
 COPY db/ ./db/
+COPY web/ ./web/
 # governance docs are part of the contract surface verified by tests
 COPY AGENTS.md CLAUDE.md PROJECT_SPEC.md TASKS.md ./
 COPY docs/ ./docs/

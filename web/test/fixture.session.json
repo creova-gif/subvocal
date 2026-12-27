@@ -1,0 +1,33 @@
+{
+  "type": "CaptureSession",
+  "id": "sess-fixture-01",
+  "tenant_id": "demo-tenant",
+  "device_id": "demo-patch-01",
+  "wearer_id": "demo-wearer-01",
+  "environment": "field_ops",
+  "channels": [
+    {
+      "site": "masseter_l",
+      "gain": 1,
+      "sample_rate_hz": 1000
+    },
+    {
+      "site": "masseter_r",
+      "gain": 1,
+      "sample_rate_hz": 1000
+    },
+    {
+      "site": "temporalis",
+      "gain": 1.5,
+      "sample_rate_hz": 1000
+    },
+    {
+      "site": "suprahyoid",
+      "gain": 2,
+      "sample_rate_hz": 1000
+    }
+  ],
+  "status": "capturing",
+  "started_at": "2026-03-10T09:15:00Z",
+  "ended_at": ""
+}

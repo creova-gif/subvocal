@@ -1,0 +1,23 @@
+{
+  "model_version": "sv-baseline-0.3.1",
+  "hypotheses": [
+    {
+      "window_start_ms": 0,
+      "window_end_ms": 640,
+      "transcript": "acknowledge",
+      "confidence": 0.93
+    },
+    {
+      "window_start_ms": 800,
+      "window_end_ms": 1440,
+      "transcript": "what is the status",
+      "confidence": 0.87
+    },
+    {
+      "window_start_ms": 1600,
+      "window_end_ms": 2240,
+      "transcript": "call for help",
+      "confidence": 0.71
+    }
+  ]
+}
