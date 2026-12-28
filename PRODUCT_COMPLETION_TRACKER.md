@@ -26,8 +26,10 @@ that partners recompute client-side.
 - Web (`web/`): marketing site (/, /product, /docs, /pilot,
   /privacy, /terms), field console at /console (live instrument per
   kit 04a), public proof pages at /proof/[token] (kit 04d).
-- Quality gates: 192 tests + 69 subtests, ruff, mypy (CI scope),
+- Quality gates: 200 tests + 69 subtests, ruff, mypy (CI scope),
   tsc, `next build` — all green at head.
+- Release: `CHANGELOG.md` `[0.1.0]` cut 2026-12-28 — first packaged
+  release (no prior tags/releases existed).
 
 **Incomplete / debt / risks.**
 
