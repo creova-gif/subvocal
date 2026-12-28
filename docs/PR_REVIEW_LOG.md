@@ -6,7 +6,7 @@ status, reviewer, checks, blockers, outcome.
 | PR | Branch | Scope | Checks | Reviewer | Status | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |
 | — | `5c2aac8` (direct to main, pre-governance) | Paper-kit fidelity reconciliation: exact tokens + Archivo/JetBrains Mono; landing→06a, console→04a, proof→04d; fixture-404 fix | 192 tests, ruff, mypy, tsc, build | self | merged | on main |
-| #TBD | `chore/master-directive-completion` | Docs set (ARCHITECTURE/SYSTEM_DESIGN/DATABASE_DESIGN/API_REFERENCE/OPERATIONS/SECURITY), tracker, .env.example, issue templates, PR log, impeccable install | pending | self-checklist | open | awaiting review |
+| #1 | `chore/master-directive-completion` | Docs set (ARCHITECTURE/SYSTEM_DESIGN/DATABASE_DESIGN/API_REFERENCE/OPERATIONS/SECURITY), tracker, .env.example, issue templates, PR log, impeccable install | local gates green; **GH Actions blocked — account billing failed** (affects `main` too) | self-checklist | open | awaiting owner: billing fix + merge auth |
 
 ## Review checklist applied to each PR
 
