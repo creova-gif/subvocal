@@ -1,0 +1,98 @@
+# Product Completion Tracker — subvocal
+
+Tracks the Master Directive requirements against shipped state.
+Updated: current session. Statuses: ✅ done · 🟡 partial · ⬜ open ·
+⛔ externally blocked.
+
+## 1. Initial assessment
+
+**What the product is.** Subvocal decodes silent subvocal EMG into
+commands/hypotheses for environments where speech is impossible,
+unsafe, or untrusted (factory floors, clinics, field ops). The
+differentiating claim is *proof-of-decode*: every decode produces a
+redacted share page anchored to a SHA-256 hash-chained audit trail
+that partners recompute client-side.
+
+**Working today (verified).**
+
+- Core engine (`src/`): session open → close → decode pipeline,
+  rejection-not-guessing semantics, hash-chained audit trail,
+  canonical export bundles (Day-1 portability).
+- API (`srv/`): stdlib HTTP layer, 25+ routes, caller-token auth
+  (opt-in via `SUBVOCAL_API_AUTH=required`), tenant isolation,
+  license-gated ee surfaces, share-token minting.
+- Persistence (`db/` + `srv/pgstore.py`): Postgres store, ordered
+  paired migrations, boot-time hydration + audit-chain re-verify.
+- Web (`web/`): marketing site (/, /product, /docs, /pilot,
+  /privacy, /terms), field console at /console (live instrument per
+  kit 04a), public proof pages at /proof/[token] (kit 04d).
+- Quality gates: 192 tests + 69 subtests, ruff, mypy (CI scope),
+  tsc, `next build` — all green at head.
+
+**Incomplete / debt / risks.**
+
+| Item | Kind | State |
+| --- | --- | --- |
+| Caller-token revocation | security | Expiry-bound only; rotate short-lived tokens. ADR-014 |
+| Per-route scopes on tokens | security | Roles are coarse (admin/operator). ADR-014 |
+| Migration locking | reliability | `schema_migrations` has no advisory lock for concurrent applies. ADR-012 |
+| Inquiry notification hook | product | `POST /v1/inquiries` persists; no webhook/email fanout — poll `GET /v1/inquiries`. ADR-017 |
+| Deploy target | release | ⛔ No authorized host/credentials. `docs/DEPLOYMENT.md` is verified runbook; Dockerfile + CI repro image exist |
+| Monitoring sink | release | ⛔ Hooks documented (`/healthz`, `/v1/audit` verified flag); no provisioned sink |
+| M3 field gate | product | ⛔ Requires real wearers + captures; harness is synthetic |
+
+## 2. Release-readiness gates (§15)
+
+| Gate | Status | Evidence |
+| --- | --- | --- |
+| Product | ✅ | open/close/decode/share loop end-to-end on real API |
+| Architecture | ✅ | ADRs 001–017 + `docs/architecture/MOAT_ARCHITECTURE.md` + `docs/ARCHITECTURE.md` |
+| Backend | ✅ | engine + stdlib API + ee boundary; real business logic |
+| Database | ✅ | 13-table schema, paired migrations, hydration verified |
+| Frontend | ✅ | kit-fidelity pass `5c2aac8`; verified vs Paper artboards |
+| Brand | ✅ | Paper kit `01MAVHXB0JEDJ3QPSMP575JVFR` authoritative; tokens/fonts aligned |
+| Design system | ✅ | `DESIGN.md` + CSS tokens = implementation mirror of kit |
+| Paper Design | ✅ | 06a/04a/04d adopted; kit inspected page-by-page |
+| Marketing | ✅ | site live w/ honest claims (seeded-demo stats labeled) |
+| Security | ✅ | auth, tenant isolation, license gating; residual items above |
+| Quality | ✅ | all gates green |
+| Performance | 🟡 | benchmarks gate decode quality; no web perf budget |
+| Accessibility | 🟡 | semantic markup, contrast to kit spec; no axe audit run |
+| Repository | ✅ | README/CONTRIBUTING/SECURITY/CHANGELOG/docs/ |
+| GitHub | 🟡 | PR template + CI; solo repo → approvals are convention, not enforced |
+| Deployment | ⛔ | verified runbook + container; no authorized target |
+| Early traction | 🟡 | `/pilot` + `/v1/inquiries` intake live; no demo env on a public URL |
+
+## 3. Requirement → implementation map (this cycle)
+
+| Directive | Implementation | Status |
+| --- | --- | --- |
+| §2 tracker | this file | ✅ |
+| §3 docs set | `docs/ARCHITECTURE.md`, `SYSTEM_DESIGN.md`, `DATABASE_DESIGN.md`, `API_REFERENCE.md`, `docs/SECURITY.md`, `OPERATIONS.md` | ✅ |
+| §3 ADRs | `docs/adr/001–017` | ✅ |
+| §4.1 Impeccable | `.claude/skills/impeccable`, hooks on (`/.impeccable`), doctor clean of actionable findings | ✅ |
+| §4.2 Unslop | available in agent env; audit folded into kit-fidelity pass | ✅ |
+| §5 Paper kit | audited + reconciled `5c2aac8` | ✅ |
+| §7 fake/placeholder sweep | honest-copy pass done in kit reconciliation (demo stats labeled); staged-hypothesis card shows real fixture | ✅ |
+| §12 repo professionalization | `.env.example`, issue templates, PR template, CI | ✅ this PR |
+| §13 PR governance | this branch + PR + `docs/PR_REVIEW_LOG.md` | ✅ this PR |
+| §16 traction | `/pilot` intake → `partner_inquiries`; demo script `docs/DEMO.md` | 🟡 needs public URL |
+
+## 4. Open issues register
+
+| # | Issue | Severity | Owner/Note |
+| --- | --- | --- | --- |
+| I-1 | Token revocation list | med | ADR-014 follow-up; short-lived minting is the mitigation |
+| I-2 | Per-route token scopes | med | ADR-014 follow-up |
+| I-3 | Migration advisory lock | low | ADR-012/015 |
+| I-4 | Inquiry notifications | low | ADR-017; admin poll works today |
+| I-5 | Axe/a11y audit pass on all routes | low | kit contrast verified; formal audit not run |
+| I-6 | Web perf budget (LCP/CLS) | low | standalone build is small; no measurement gate |
+
+## 5. External decisions needed (user)
+
+1. Deploy target + credentials (any host; container is ready).
+2. Monitoring/log sink selection.
+3. Branch protection on `main` (solo repo — enable required
+   reviews/status checks in repo settings if desired).
+4. Public demo URL for early-traction evaluation.

@@ -13,3 +13,5 @@ build/
 .DS_Store
 .claude/skills/gstack/
 tsconfig.tsbuildinfo
+.claude/settings.local.json
+.impeccable/config.local.json
