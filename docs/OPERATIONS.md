@@ -65,7 +65,8 @@ python3 -m srv.migrate --dsn "$SUBVOCAL_DSN"            # apply pending
 python3 -m srv.migrate --dsn "$SUBVOCAL_DSN" --down N    # walk back N (pre-prod/emergency)
 ```
 
-Run migrations single-runner (I-3). Expand-contract for
+`apply_pending`/`rollback` hold a session-level `pg_advisory_lock`
+so concurrent runners serialize safely. Expand-contract for
 customer-visible change (ADR-015).
 
 ## Incident cues

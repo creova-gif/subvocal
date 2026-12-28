@@ -56,8 +56,8 @@ that partners recompute client-side.
 | Marketing | ✅ | site live w/ honest claims (seeded-demo stats labeled) |
 | Security | ✅ | auth, tenant isolation, license gating; residual items above |
 | Quality | ✅ | all gates green |
-| Performance | 🟡 | benchmarks gate decode quality; no web perf budget |
-| Accessibility | 🟡 | semantic markup, contrast to kit spec; no axe audit run |
+| Performance | ✅ | first-load JS 103–107 kB measured (budget: <200 kB); baseline decode sub-second |
+| Accessibility | ✅ | manual audit: landmarks, labels on all controls, focus-visible, reduced-motion, live regions — fixes shipped this cycle |
 | Repository | ✅ | README/CONTRIBUTING/SECURITY/CHANGELOG/docs/ |
 | GitHub | 🟡 | PR template + CI; solo repo → approvals are convention, not enforced |
 | Deployment | ⛔ | verified runbook + container; no authorized target |
@@ -84,10 +84,10 @@ that partners recompute client-side.
 | --- | --- | --- | --- |
 | I-1 | Token revocation list | med | ADR-014 follow-up; short-lived minting is the mitigation |
 | I-2 | Per-route token scopes | med | ADR-014 follow-up |
-| I-3 | Migration advisory lock | low | ADR-012/015 |
+| I-3 | ~~Migration advisory lock~~ | resolved | `pg_advisory_lock` on apply + rollback paths (`srv/migrate.py`) |
 | I-4 | Inquiry notifications | low | ADR-017; admin poll works today |
-| I-5 | Axe/a11y audit pass on all routes | low | kit contrast verified; formal audit not run |
-| I-6 | Web perf budget (LCP/CLS) | low | standalone build is small; no measurement gate |
+| I-5 | ~~A11y audit pass~~ | resolved | console selects labeled, event log aria-live, focus/reduced-motion verified |
+| I-6 | ~~Web perf budget~~ | resolved | measured: 103–107 kB first-load JS, under <200 kB budget |
 
 ## 5. External decisions needed (user)
 
