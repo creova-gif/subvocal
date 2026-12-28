@@ -177,7 +177,28 @@ class TestMigrationRollback(unittest.TestCase):
             self.assertEqual(set(conn.ledger), {"0001"})
             # the migration is pending again afterwards
             self.assertEqual(
-                [x.version for x in m.pending(conn, d)], ["0002"]
+                [x.version for x in m.pending(conn, d)], ["0002"])
+
+    def test_apply_and_rollback_hold_advisory_lock(self):
+        with TemporaryDirectory() as td:
+            d = Path(td)
+            _write(d, "0001_init.sql", "CREATE TABLE a (id text);")
+            _write(d, "0001_init.down.sql", "DROP TABLE a;")
+            conn = FakeConn()
+            m.apply_pending(conn, d)
+            self.assertTrue(
+                conn.executed[0].startswith("SELECT pg_advisory_lock")
+            )
+            self.assertTrue(
+                conn.executed[-1].startswith("SELECT pg_advisory_unlock")
+            )
+            conn.executed.clear()
+            m.rollback(conn, d)
+            self.assertTrue(
+                conn.executed[0].startswith("SELECT pg_advisory_lock")
+            )
+            self.assertTrue(
+                conn.executed[-1].startswith("SELECT pg_advisory_unlock")
             )
 
     def test_rollback_steps_and_empty(self):

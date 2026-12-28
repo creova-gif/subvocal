@@ -32,6 +32,13 @@ MIGRATIONS_DIR = (
 _NAME = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
 _DOWN_NAME = re.compile(r"^(\d{4})_([a-z0-9_]+)\.down\.sql$")
 
+# Session-level advisory lock so two runners can't apply/rollback
+# concurrently — DDL race would corrupt the ledger (ADR-012/015).
+_LOCK_SQL = "SELECT pg_advisory_lock(hashtext('subvocal.migrations'))"
+_UNLOCK_SQL = (
+    "SELECT pg_advisory_unlock(hashtext('subvocal.migrations'))"
+)
+
 
 class MigrationError(Exception):
     """Raised on invalid migration files or schema drift."""
@@ -137,24 +144,28 @@ def apply_pending(
 ) -> tuple[Migration, ...]:
     """Apply every pending migration in order, each in its own
     transaction, then record it in the ledger. Returns the applied set."""
-    done: list[Migration] = []
-    for mig in pending(conn, migrations_dir):
-        with conn.transaction():
-            _execute(conn, mig.path.read_text())
-            _execute(
-                conn,
-                "INSERT INTO schema_migrations "
-                "(version, name, sha256, applied_at) "
-                "VALUES (%s, %s, %s, %s)",
-                (
-                    mig.version,
-                    mig.name,
-                    mig.sha256,
-                    datetime.now(UTC).isoformat(),
-                ),
-            )
-        done.append(mig)
-    return tuple(done)
+    _execute(conn, _LOCK_SQL)
+    try:
+        done: list[Migration] = []
+        for mig in pending(conn, migrations_dir):
+            with conn.transaction():
+                _execute(conn, mig.path.read_text())
+                _execute(
+                    conn,
+                    "INSERT INTO schema_migrations "
+                    "(version, name, sha256, applied_at) "
+                    "VALUES (%s, %s, %s, %s)",
+                    (
+                        mig.version,
+                        mig.name,
+                        mig.sha256,
+                        datetime.now(UTC).isoformat(),
+                    ),
+                )
+            done.append(mig)
+        return tuple(done)
+    finally:
+        _execute(conn, _UNLOCK_SQL)
 
 
 def rollback(
@@ -169,45 +180,52 @@ def rollback(
     applied-file drift is re-checked before any down SQL runs."""
     if steps < 1:
         raise MigrationError("--down steps must be >= 1")
-    _execute(conn, _ENSURE_LEDGER)
-    applied = _applied(conn)
-    migrations = {m.version: m for m in list_migrations(migrations_dir)}
-    # drift check covers every applied migration, not just the ones
-    # being rolled back — a tampered file elsewhere still fails loud.
-    for version, sha in applied.items():
-        mig = migrations.get(version)
-        if mig is None:
-            raise MigrationError(
-                f"applied migration {version} is missing from "
-                f"{migrations_dir}"
-            )
-        if mig.sha256 != sha:
-            raise MigrationError(
-                f"migration {version}_{mig.name} drifted: applied file "
-                "content differs from the ledger checksum"
-            )
-    todo = sorted(applied.keys(), reverse=True)[:steps]
-    if not todo:
-        return ()
-    done: list[Migration] = []
-    for version in todo:
-        mig = migrations[version]
-        if mig.down_path is None:
-            raise MigrationError(
-                f"migration {version}_{mig.name} has no .down.sql — "
-                "cannot roll it back"
-            )
-        with conn.transaction():
-            # ledger delete first — a down file may drop
-            # schema_migrations itself (full teardown)
-            _execute(
-                conn,
-                "DELETE FROM schema_migrations WHERE version = %s",
-                (version,),
-            )
-            _execute(conn, mig.down_path.read_text())
-        done.append(mig)
-    return tuple(done)
+    _execute(conn, _LOCK_SQL)
+    try:
+        _execute(conn, _ENSURE_LEDGER)
+        applied = _applied(conn)
+        migrations = {
+            m.version: m for m in list_migrations(migrations_dir)
+        }
+        # drift check covers every applied migration, not just the
+        # ones being rolled back — a tampered file elsewhere still
+        # fails loud.
+        for version, sha in applied.items():
+            mig = migrations.get(version)
+            if mig is None:
+                raise MigrationError(
+                    f"applied migration {version} is missing from "
+                    f"{migrations_dir}"
+                )
+            if mig.sha256 != sha:
+                raise MigrationError(
+                    f"migration {version}_{mig.name} drifted: applied "
+                    "file content differs from the ledger checksum"
+                )
+        todo = sorted(applied.keys(), reverse=True)[:steps]
+        if not todo:
+            return ()
+        done: list[Migration] = []
+        for version in todo:
+            mig = migrations[version]
+            if mig.down_path is None:
+                raise MigrationError(
+                    f"migration {version}_{mig.name} has no .down.sql — "
+                    "cannot roll it back"
+                )
+            with conn.transaction():
+                # ledger delete first — a down file may drop
+                # schema_migrations itself (full teardown)
+                _execute(
+                    conn,
+                    "DELETE FROM schema_migrations WHERE version = %s",
+                    (version,),
+                )
+                _execute(conn, mig.down_path.read_text())
+            done.append(mig)
+        return tuple(done)
+    finally:
+        _execute(conn, _UNLOCK_SQL)
 
 
 def status(

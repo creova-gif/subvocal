@@ -52,8 +52,8 @@ attacker model. This doc is what runs and what it guarantees.
 | No token revocation list | short-lived mints + rotation | ADR-014, I-1 in tracker |
 | Coarse roles (no per-route scopes) | admin/operator split covers current surface | ADR-014, I-2 |
 | No inquiry notification | admin polls `GET /v1/inquiries` | ADR-017, I-4 |
-| No rate limiting on public intake | intake is low-volume by design; revisit pre-launch | THREAT_MODEL |
-| Migration concurrency | single-runner by runbook; advisory lock planned | ADR-012, I-3 |
+| Public intake abuse | sliding-window limiter (`INQUIRY_MAX_PER_SOURCE`/`INQUIRY_WINDOW_S` → 429); no distributed lock | ADR-017 |
+| ~~Migration concurrency~~ | resolved — `pg_advisory_lock` wraps apply + rollback in `srv/migrate.py` | ADR-012, I-3 |
 
 ## Dependency posture
 

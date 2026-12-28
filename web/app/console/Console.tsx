@@ -250,6 +250,7 @@ export default function Console() {
               <select
                 value={tenantId}
                 onChange={(e) => setTenantId(e.target.value)}
+                aria-label="tenant"
               >
                 {tenants.length === 0 && (
                   <option value={tenantId}>{tenantId}</option>
@@ -268,6 +269,7 @@ export default function Console() {
               <select
                 value={wearerId}
                 onChange={(e) => setWearerId(e.target.value)}
+                aria-label="wearer"
               >
                 {wearers.filter((w) => w.tenant_id === tenantId).length ===
                   0 && <option value={wearerId}>{wearerId}</option>}
@@ -287,6 +289,7 @@ export default function Console() {
               <select
                 value={env}
                 onChange={(e) => setEnv(e.target.value as Environment)}
+                aria-label="environment"
               >
                 {ENVIRONMENTS.map((v) => (
                   <option key={v} value={v}>
@@ -390,7 +393,7 @@ export default function Console() {
       {/* ── Right rail: event log + staged decode ── */}
       <aside className="rail right">
         <h3 className="rail-h">event log</h3>
-        <ul className="evlog">
+        <ul className="evlog" aria-live="polite">
           {log.length === 0 && <li className="ev-sub">awaiting input…</li>}
           {log.map((e, i) => (
             <li key={i}>
