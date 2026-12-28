@@ -124,6 +124,19 @@ export interface CommandLexicon {
   result_tag: ResultTag;
 }
 
+export type InquiryKind = "pilot" | "partnership" | "evaluation" | "other";
+
+export interface PartnerInquiry {
+  type: "PartnerInquiry";
+  id: string;
+  name: string;
+  organization: string;
+  email: string;
+  interest: InquiryKind;
+  message: string;
+  created_at: string;
+}
+
 /* -- API-side docs (not Records in schemas.py) -------------------- */
 
 /** Metric shape inside ProofOfDecode — evidence refs are redacted. */

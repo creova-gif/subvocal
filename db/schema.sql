@@ -146,3 +146,17 @@ CREATE TABLE IF NOT EXISTS audit_events (
     digest       text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS audit_events_tenant_idx ON audit_events (tenant_id);
+
+-- Public pilot/contact intake (ADR-017): the only unauthenticated
+-- write surface. Tenant-less — rows are intake channel state, not
+-- engine domain. PII lives here only; the audit chain records just
+-- the event (id + interest), never the fields.
+CREATE TABLE IF NOT EXISTS partner_inquiries (
+    id            text PRIMARY KEY,
+    name          text NOT NULL,
+    organization  text NOT NULL DEFAULT '',
+    email         text NOT NULL,
+    interest      text NOT NULL,
+    message       text NOT NULL,
+    created_at    text NOT NULL
+);

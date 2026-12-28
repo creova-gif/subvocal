@@ -40,7 +40,7 @@ export default function Console() {
 
   const [tenantId, setTenantId] = useState("demo-tenant");
   const [deviceId, setDeviceId] = useState("demo-patch-01");
-  const [wearerId, setWearerId] = useState("demo-wearer-01");
+  const [wearerId, setWearerId] = useState("demo-wearer");
   const [env, setEnv] = useState<Environment>("field_ops");
 
   function note(tag: string, text: string) {
@@ -48,18 +48,24 @@ export default function Console() {
   }
 
   async function refresh() {
-    const [s, lx, h, tn, wr] = await Promise.all([
+    const [s, lx, h, tn, wr, rp] = await Promise.all([
       fetch("/api/sessions", { cache: "no-store" }).then((r) => r.json()),
       fetch("/api/lexicons", { cache: "no-store" }).then((r) => r.json()),
       fetch("/api/health", { cache: "no-store" }).then((r) => r.json()),
       fetch("/api/tenants", { cache: "no-store" }).then((r) => r.json()),
       fetch("/api/wearers", { cache: "no-store" }).then((r) => r.json()),
+      fetch("/api/reports", { cache: "no-store" }).then((r) => r.json()),
     ]);
     setSessions(s.sessions ?? []);
     setLexicons(lx.lexicons ?? []);
     setAuditHead(h.audit_head ?? null);
     setTenants(tn.tenants ?? []);
     setWearers(wr.wearers ?? []);
+    setReports(
+      Object.fromEntries(
+        ((rp.reports ?? []) as DecodeReport[]).map((r) => [r.session_id, r]),
+      ),
+    );
   }
 
   useEffect(() => {

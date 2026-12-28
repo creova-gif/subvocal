@@ -22,6 +22,7 @@ from src.schemas import (
     CommandLexicon,
     DecodeReport,
     Device,
+    PartnerInquiry,
     SignalRef,
     Tenant,
     Utterance,
@@ -73,6 +74,10 @@ class Store(Protocol):
 
     def put_report(self, report: DecodeReport) -> None: ...
 
+    def put_inquiry(self, inquiry: PartnerInquiry) -> None: ...
+
+    def list_inquiries(self) -> tuple[PartnerInquiry, ...]: ...
+
     def append_audit(self, events: tuple[AuditEvent, ...]) -> None: ...
 
     def put_calibration_round(
@@ -112,6 +117,7 @@ class MemoryStore:
         self.reports: dict[str, DecodeReport] = {}
         self.audit_events: list[AuditEvent] = []
         # (wearer_id, index) -> (round, session_id, tenant_id, recorded_at)
+        self.inquiries: dict[str, PartnerInquiry] = {}
         self.calibration_rounds: dict[
             tuple[str, int], tuple[CalibrationRound, str, str, str]
         ] = {}
@@ -158,6 +164,14 @@ class MemoryStore:
 
     def put_report(self, report: DecodeReport) -> None:
         self.reports[report.id] = report
+
+    def put_inquiry(self, inquiry: PartnerInquiry) -> None:
+        self.inquiries[inquiry.id] = inquiry
+
+    def list_inquiries(self) -> tuple[PartnerInquiry, ...]:
+        return tuple(
+            sorted(self.inquiries.values(), key=lambda i: i.created_at)
+        )
 
     def append_audit(self, events: tuple[AuditEvent, ...]) -> None:
         self.audit_events.extend(events)

@@ -20,11 +20,14 @@ Run (postgres):       python -m srv.run_pg --dsn "..." --port 8321
 import argparse
 import json
 import os
+import re
 import threading
+import time
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs
+from uuid import uuid4
 
 from ee.calibration import CalibrationRound, calibrate
 from ee.license import (
@@ -39,6 +42,8 @@ from src.engine import DecodeHypothesis, Engine, EngineError
 from src.schemas import (
     CommandKind,
     DecoderProfile,
+    InquiryKind,
+    PartnerInquiry,
     ResultTag,
     SchemaError,
     SignalRef,
@@ -93,6 +98,8 @@ class _App:
         )
         self.secret = secret
         self.lock = threading.Lock()
+        # sliding-window limiter for the one public write surface
+        self._inquiry_hits: dict[str, list[float]] = {}
 
     # -- operations (called under self.lock) ----------------------------
 
@@ -367,6 +374,69 @@ class _App:
             "report_id": report_id,
         }
 
+    INQUIRY_WINDOW_S = 600
+    INQUIRY_MAX_PER_SOURCE = 8
+    EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}$")
+
+    def submit_inquiry(
+        self,
+        doc: dict[str, Any],
+        *,
+        actor: str,
+        source: str,
+    ) -> PartnerInquiry:
+        """The public intake (ADR-017) — the marketing surface's one
+        unauthenticated write. Server assigns id + timestamp (client
+        clocks don't backdate the shared chain), and the audit event
+        carries only interest — no PII enters the chain."""
+        now = time.monotonic()
+        hits = [
+            t for t in self._inquiry_hits.get(source, [])
+            if now - t < self.INQUIRY_WINDOW_S
+        ]
+        if len(hits) >= self.INQUIRY_MAX_PER_SOURCE:
+            raise ApiError(
+                429, "too many inquiries — try again in a few minutes"
+            )
+        hits.append(now)
+        self._inquiry_hits[source] = hits
+
+        email = str(doc.get("email", "")).strip()
+        if not self.EMAIL_RE.match(email):
+            raise ApiError(400, "email must look like an address")
+        try:
+            interest = InquiryKind(str(doc.get("interest", "")))
+        except ValueError:
+            raise ApiError(
+                400, "interest must be one of "
+                f"{[k.value for k in InquiryKind]}"
+            ) from None
+        try:
+            inquiry = PartnerInquiry(
+                id=f"inq-{uuid4().hex[:16]}",
+                name=str(doc.get("name", "")).strip(),
+                organization=str(doc.get("organization", "")).strip(),
+                email=email,
+                interest=interest,
+                message=str(doc.get("message", "")).strip(),
+                created_at=datetime.now(UTC).isoformat(),
+            )
+        except SchemaError as e:
+            raise ApiError(400, f"invalid inquiry: {e}") from e
+        since = len(self.engine.audit)
+        self.engine.audit.append(
+            at=inquiry.created_at,
+            actor=actor,
+            action="inquiry.received",
+            entity_type="PartnerInquiry",
+            entity_id=inquiry.id,
+            tenant_id="",
+            payload={"interest": inquiry.interest.value},
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        self.store.put_inquiry(inquiry)
+        return inquiry
+
     def audit_verify(self, tenant_id: str | None) -> dict[str, Any]:
         """Partner-facing chain check (ADR-016). Returns the tenant's
         own events verbatim — digest + prev_digest included — so a
@@ -608,6 +678,7 @@ def _routes(
     actor: str,
     license_token: str,
     caller: Caller | None,
+    source: str,
 ):
     if method == "GET" and path == "/healthz":
         head = app.engine.audit.head
@@ -671,6 +742,15 @@ def _routes(
         if caller is not None and caller.tenant_id is not None:
             tenant = caller.tenant_id
         return 200, app.audit_verify(tenant)
+    if method == "POST" and path == "/v1/inquiries":
+        assert body is not None
+        q = app.submit_inquiry(body, actor="public:web", source=source)
+        return 201, {"id": q.id, "at": q.created_at}
+    if method == "GET" and path == "/v1/inquiries":
+        _admin_only(caller)
+        return 200, {
+            "inquiries": [to_dict(q) for q in app.store.list_inquiries()]
+        }
     if method == "POST" and path.endswith("/share") and path.startswith(
         "/v1/reports/"
     ):
@@ -780,7 +860,7 @@ def make_handler(app: _App):
             caller: Caller | None = None
             public = path == "/healthz" or (
                 method == "GET" and path.startswith("/v1/share/")
-            )
+            ) or (method == "POST" and path == "/v1/inquiries")
             if app.auth_required and not public:
                 scheme, _, cred = self.headers.get(
                     "Authorization", ""
@@ -805,7 +885,7 @@ def make_handler(app: _App):
                 with app.lock:
                     status, payload = _routes(
                         app, method, path, query, body, actor,
-                        license_token, caller,
+                        license_token, caller, self.client_address[0],
                     )
             except json.JSONDecodeError as e:
                 status, payload = 400, {"error": f"bad JSON: {e}"}

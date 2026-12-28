@@ -313,6 +313,53 @@ class CommandLexicon:
             raise SchemaError("duplicate commands in lexicon")
 
 
+class InquiryKind(str, Enum):
+    """What a public `/v1/inquiries` submitter is evaluating — keeps the
+    intake channel useful for pilot triage without free-form tags."""
+
+    PILOT = "pilot"
+    PARTNERSHIP = "partnership"
+    EVALUATION = "evaluation"
+    OTHER = "other"
+
+
+@dataclass(frozen=True)
+class PartnerInquiry:
+    """A public pilot/contact inquiry from the marketing surface.
+    Tenant-less like Tenant/CommandLexicon — intake channel state, not
+    engine domain. PII stays in the store; the audit chain only records
+    that an inquiry arrived."""
+
+    id: str
+    name: str
+    organization: str
+    email: str
+    interest: InquiryKind
+    message: str
+    created_at: str
+
+    MAX_FIELD: ClassVar[int] = 320
+    MAX_MESSAGE: ClassVar[int] = 5000
+
+    def __post_init__(self) -> None:
+        _require(self.id, "id")
+        _require(self.name, "name")
+        _require(self.email, "email")
+        _require(self.message, "message")
+        _check_enum(self.interest, InquiryKind, "interest")
+        _require(self.created_at, "created_at")
+        for field, value in (
+            ("id", self.id),
+            ("name", self.name),
+            ("organization", self.organization),
+            ("email", self.email),
+        ):
+            if len(value) > self.MAX_FIELD:
+                raise SchemaError(f"{field} exceeds {self.MAX_FIELD} chars")
+        if len(self.message) > self.MAX_MESSAGE:
+            raise SchemaError(f"message exceeds {self.MAX_MESSAGE} chars")
+
+
 Record = (
     Tenant
     | Device
@@ -321,6 +368,7 @@ Record = (
     | Utterance
     | DecodeReport
     | CommandLexicon
+    | PartnerInquiry
 )
 
 TenantScopedRecord = Device | Wearer | CaptureSession | Utterance | DecodeReport

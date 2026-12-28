@@ -28,6 +28,8 @@ from src.schemas import (
     Device,
     ElectrodeSite,
     Environment,
+    InquiryKind,
+    PartnerInquiry,
     ResultTag,
     SessionStatus,
     SignalRef,
@@ -262,6 +264,33 @@ class PostgresStore(Store):
                     for i, m in enumerate(r.metrics)
                 ],
             )
+
+    def put_inquiry(self, q: PartnerInquiry) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO partner_inquiries"
+                " (id, name, organization, email, interest, message,"
+                "  created_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (id) DO NOTHING",
+                (q.id, q.name, q.organization, q.email, q.interest.value,
+                 q.message, q.created_at),
+            )
+
+    def list_inquiries(self) -> tuple[PartnerInquiry, ...]:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, name, organization, email, interest, message,"
+                " created_at FROM partner_inquiries ORDER BY created_at"
+            )
+            rows = cur.fetchall()
+        return tuple(
+            PartnerInquiry(
+                id=r[0], name=r[1], organization=r[2], email=r[3],
+                interest=InquiryKind(r[4]), message=r[5], created_at=r[6],
+            )
+            for r in rows
+        )
 
     def append_audit(self, events: tuple[AuditEvent, ...]) -> None:
         with self._conn.cursor() as cur:

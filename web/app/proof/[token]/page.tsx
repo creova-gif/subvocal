@@ -21,16 +21,16 @@ export default async function ProofPage({
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     return (
-      <main>
+      <main className="console">
         <h1>Proof of decode</h1>
         <p className="hint">{err.error ?? `unavailable (${res.status})`}</p>
-        <Link href="/">← back to console</Link>
+        <Link href="/console">← back to console</Link>
       </main>
     );
   }
   const doc = (await res.json()) as ProofOfDecode;
   return (
-    <main>
+    <main className="console">
       <h1>Proof of decode</h1>
       <p className="hint">
         silent-speech decode · verified by subvocal · issued {doc.issued_at}
@@ -61,7 +61,7 @@ export default async function ProofPage({
         report {doc.report_id} · {doc.decoder_profile} · model{" "}
         {doc.model_version} · {doc.result_tag} data
       </p>
-      <Link href="/">← back to console</Link>
+      <Link href="/console">← back to console</Link>
     </main>
   );
 }

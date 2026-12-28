@@ -23,6 +23,7 @@ TABLE_MAP: dict[str, tuple[str, set[str], dict[str, str]]] = {
     "DecodeReport": ("decode_reports", set(), {}),
     "DecoderMetric": ("decoder_metrics", {"report_id", "ordinal"}, {}),
     "AuditEvent": ("audit_events", set(), {}),
+    "PartnerInquiry": ("partner_inquiries", set(), {}),
 }
 
 # fields serialized into child tables
