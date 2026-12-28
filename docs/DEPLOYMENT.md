@@ -1,0 +1,112 @@
+# Deployment runbook — subvocal
+
+Two processes: the **API** (`srv`, Python stdlib + optional psycopg)
+and the **web** tier (Next.js — marketing site, field console at
+`/console`, public proof pages, server-side proxies).
+
+## Environment variables
+
+| Var | Tier | Required | Purpose |
+| --- | --- | --- | --- |
+| `SUBVOCAL_DSN` | api | yes (PG) | Postgres DSN; `--dsn` flag is the equivalent |
+| `SUBVOCAL_API_SECRET` | api | for tokens | HMAC secret: license, caller, and share tokens. Deny-by-default where a route needs it |
+| `SUBVOCAL_API_AUTH` | api | in prod | `required` = every non-public route needs `Authorization: Bearer` (same as `--require-auth`). Public: `GET /healthz`, `GET /v1/share/{token}`, `POST /v1/inquiries` |
+| `SUBVOCAL_API_URL` | web | yes in prod | API base URL the BFF proxies call (default `http://localhost:8321`) |
+| `SUBVOCAL_API_TOKEN` | web | with auth | Caller token the proxies inject server-side — never ships to browsers. Mint an `operator` token for the console's tenant |
+| `SUBVOCAL_DEMO_LICENSE` | web | for proof mint | License enabling `POST /api/share` → `POST /v1/reports/{id}/share` |
+| `SUBVOCAL_TEST_DSN` | tests | for live-PG suite | Enables the live Postgres test classes |
+| `PORT` | web | optional | Standalone server port (default 3000) |
+
+Secrets live only in the environment. Caller tokens are verified
+offline (HMAC over `kind="caller"` payloads) — nothing to sync.
+
+## Provision
+
+```bash
+# 1. Apply schema — ordered migrations, idempotent
+python3 -m srv.run_pg --dsn "$SUBVOCAL_DSN" --init-db --port 8321
+#    add --seed to load db/seed_demo.sql (demo tenant/wearer/device/lexicon)
+
+# 2. Mint an operator caller token (console + API clients)
+python3 -m srv.mint_caller --actor ops:<name> --role operator \
+  --tenant <tenant-id> \
+  --issued-at <ISO-8601> --expires-at <ISO-8601> \
+  --secret "$SUBVOCAL_API_SECRET"
+#    --role admin for platform operators (cross-tenant)
+
+# 3. Mint a share license (enables proof-of-decode minting)
+python3 -m srv.mint_license
+```
+
+Revocation is expiry-bound today — mint short-lived tokens and
+rotate; there is no revocation list yet (noted in ADR-014).
+
+## Run
+
+```bash
+# API — hydrates engine state + re-verifies the audit chain on boot
+python3 -m srv.run_pg --dsn "$SUBVOCAL_DSN" --port 8321 \
+  --secret "$SUBVOCAL_API_SECRET" --require-auth
+#   (boot fails loudly on corrupt state — do not paper over it)
+
+# Web — build once, run the standalone server (`output: standalone`;
+# `next start` does NOT serve standalone builds)
+cd web && npm ci && npm run build
+PORT=3000 SUBVOCAL_API_URL=http://localhost:8321 \
+  SUBVOCAL_API_TOKEN=<operator-token> \
+  SUBVOCAL_DEMO_LICENSE=<license> \
+  node .next/standalone/server.js
+```
+
+Health check: `GET /healthz` → `{"ok":true,"audit_head":"…"}`
+(unauthenticated — the head doubles as a liveness + chain signal).
+
+## Verify post-deploy
+
+```bash
+curl -sf https://api.<host>/healthz                              # 200 + audit_head
+curl -s -o /dev/null -w '%{http_code}' https://<host>/           # 200
+curl -s -o /dev/null -w '%{http_code}' https://<host>/console    # 200
+# Auth boundary: no token must 401 (when SUBVOCAL_API_AUTH=required)
+curl -s -o /dev/null -w '%{http_code}' https://api.<host>/v1/sessions  # 401
+# Public intake stays open
+curl -s -X POST https://api.<host>/v1/inquiries \
+  -H 'content-type: application/json' \
+  -d '{"name":"smoke","organization":"","email":"ops@x.co",
+       "interest":"pilot","message":"post-deploy check"}'        # 201
+```
+
+Then walk `docs/DEMO.md` end-to-end.
+
+## Rollback
+
+- **Web:** redeploy the previous build — proxies are stateless.
+- **API:** restart on the previous image/tag. Boot rehydrates engine
+  state and **re-verifies the audit chain**; a chain that fails
+  verification stops the boot — investigate, don't bypass.
+- **DB:** paired migrations — `python3 -m srv.migrate --dsn "$DSN"
+  --down [N]` walks applied versions newest-first (ledger delete +
+  down SQL in one transaction, drift re-verified first). Prefer the
+  expand-contract playbook in ADR-015 for anything customer-visible;
+  `--down` is for pre-prod and emergencies.
+
+## Backup & portability
+
+- Postgres is the system of record — standard `pg_dump` schedule;
+  `pg_dump -t audit_events` is the integrity-critical table.
+- Any tenant can self-export canonically: `src/export.export_tenant`
+  emits an `ExportBundle` of records + SHA-256 checksums — usable for
+  DR seed and exit-portability (a Day-1 moat: customer data is never
+  trapped). It is a library call today, not an HTTP route.
+- Restore path: `pg_restore`, then boot the API — hydration +
+  chain verification is the built-in integrity check.
+
+## Monitoring hooks
+
+- `GET /healthz` for liveness; `audit_head` non-empty implies the
+  chain hydrated cleanly.
+- `GET /v1/audit` returns a `verified` flag — a `false` there is a
+  page-worthy integrity signal, not a soft error.
+- `GET /v1/inquiries` (admin) is the partner funnel — poll it, there
+  is no notification hook yet (noted in ADR-017).
+- API logs are stdlib stderr — ship to the platform log sink.

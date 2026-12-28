@@ -18,6 +18,7 @@ Lightweight jaw/neck EMG sensor patch plus quantized edge decoder turning mouthe
 - Private silent consumer dictation in public spaces
 
 ## Key Docs
-- `PROJECT_SPEC.md`, `TASKS.md`, `AGENTS.md`, `CLAUDE.md`, `SECURITY.md`
+- `PROJECT_SPEC.md`, `TASKS.md`, `AGENTS.md`, `CLAUDE.md`, `SECURITY.md`, `PRODUCT.md`, `DESIGN.md`
 - `docs/MOAT.md`, `docs/THREAT_MODEL.md`, `docs/strategy/moat_register.yaml`
+- `docs/DEPLOYMENT.md` (runbook), `docs/DEMO.md` (demo walkthrough), `docs/adr/` (decisions)
 - `docs/word/subvocal-build-spec.docx`
