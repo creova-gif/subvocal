@@ -44,7 +44,7 @@ from srv.migrate import (
     apply_pending,
     rollback,
 )
-from srv.store import Store, StoredState
+from srv.store import RevokedToken, Store, StoredState
 
 
 def connect(dsn: str) -> "PostgresStore":
@@ -291,6 +291,34 @@ class PostgresStore(Store):
             )
             for r in rows
         )
+
+    def put_revocation(self, rev: RevokedToken) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO revoked_caller_tokens"
+                " (token_sha256, actor, revoked_at, revoked_by, reason)"
+                " VALUES (%s, %s, %s, %s, %s)"
+                " ON CONFLICT (token_sha256) DO NOTHING",
+                (rev.token_sha256, rev.actor, rev.revoked_at,
+                 rev.revoked_by, rev.reason),
+            )
+
+    def is_token_revoked(self, token_sha256: str) -> bool:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "SELECT 1 FROM revoked_caller_tokens"
+                " WHERE token_sha256 = %s",
+                (token_sha256,),
+            )
+            return cur.fetchone() is not None
+
+    def list_revocations(self) -> tuple[RevokedToken, ...]:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "SELECT token_sha256, actor, revoked_at, revoked_by,"
+                " reason FROM revoked_caller_tokens ORDER BY revoked_at"
+            )
+            return tuple(RevokedToken(*r) for r in cur.fetchall())
 
     def append_audit(self, events: tuple[AuditEvent, ...]) -> None:
         with self._conn.cursor() as cur:

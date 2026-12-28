@@ -109,10 +109,16 @@ def mint_caller_token(
     return f"{payload_b64}.{_sign(payload_b64, secret)}"
 
 
-def verify_caller_token(
-    token: str, secret: str, *, now: str | None = None
-) -> Caller:
-    """Verify a caller token; returns the ``Caller`` it represents."""
+def caller_token_digest(token: str) -> str:
+    """SHA-256 of the literal token string — the revocation key
+    (ADR-018). Digests, not tokens, are what the store holds."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def inspect_caller_token(token: str, secret: str) -> dict:
+    """Signature-verified payload without expiry enforcement —
+    revocation bookkeeping needs the actor even of an already-expired
+    token. Raises ``AuthError`` on any structural/signature problem."""
     if not secret:
         raise AuthError("no auth secret configured")
     try:
@@ -125,6 +131,17 @@ def verify_caller_token(
         payload = json.loads(_b64d(payload_b64))
         if payload.get("kind") != "caller":
             raise AuthError("not a caller token")
+        return dict(payload)
+    except (ValueError, KeyError, TypeError) as e:
+        raise AuthError(f"invalid caller payload: {e}") from e
+
+
+def verify_caller_token(
+    token: str, secret: str, *, now: str | None = None
+) -> Caller:
+    """Verify a caller token; returns the ``Caller`` it represents."""
+    payload = inspect_caller_token(token, secret)
+    try:
         caller = Caller(
             actor=str(payload["actor"]),
             tenant_id=(

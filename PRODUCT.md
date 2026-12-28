@@ -52,8 +52,9 @@ threshold instead of emitting a plausible answer.
   (platform asset, admin-only).
 - Calibration pipeline and benchmark corpus exist behind the same API.
 - Constraints: no raw audio ever leaves capture; share pages are
-  redacted by construction; caller tokens are expiry-only (revocation
-  deferred); the field console today sends deterministic demo windows
+  redacted by construction; caller tokens are revocable via the
+  digest denylist (ADR-018); the field console today sends
+  deterministic demo windows
   in place of a real hardware stream — hardware ingest is the pilot
   dependency.
 

@@ -36,9 +36,26 @@ python3 -m srv.mint_caller --actor ops:<name> --role admin \
 python3 -m srv.mint_license
 ```
 
-Rotate on expiry — no revocation list (I-1). Web's
+Revoke on suspicion, rotate on expiry (ADR-018):
+
+```bash
+curl -X POST http://<api>:8321/v1/auth/revocations \
+  -H "authorization: Bearer <admin-token>" \
+  -H 'content-type: application/json' \
+  -d '{"token": "<the-token>", "reason": "device lost"}'
+```
+
+Revocation is digest-keyed — `GET /v1/auth/revocations` lists
+digests + actors, never token material. Web's
 `SUBVOCAL_API_TOKEN` should be an operator token for the console
 tenant; `SUBVOCAL_DEMO_LICENSE` enables the demo share-mint.
+
+## Inquiry notifications (ADR-018)
+
+Set `SUBVOCAL_INQUIRY_WEBHOOK` on the API — on `inquiry.received`
+the server POSTs the inquiry doc to that URL on a daemon thread.
+Fire-and-forget: a dead sink logs to stderr, never blocks the 201.
+Without it, admin polls `GET /v1/inquiries`.
 
 ## Boot semantics
 

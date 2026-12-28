@@ -42,6 +42,8 @@ The token is the actor — `X-Actor` is ignored once auth is on.
 | `GET /v1/audit?tenant=` | caller-scoped | chain head + `verified` flag |
 | `POST /v1/inquiries` | public | partner intake → `{"id", "at"}` |
 | `GET /v1/inquiries` | admin | list inquiries |
+| `POST /v1/auth/revocations` | admin | revoke a caller token `{token, reason?, at?}` → digest |
+| `GET /v1/auth/revocations` | admin | list revocations (digests only) |
 | `GET /v1/calibration?wearer=&tag=` | resource-scoped + license | calibration report |
 | `POST /v1/calibration/rounds` | resource-scoped + license | record calibration round |
 | `POST /v1/packs/install` | admin + license | install language pack |

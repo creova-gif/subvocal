@@ -13,6 +13,7 @@ engine never models them, but the API enforces their existence at
 session open on every backend — matching the Postgres FK posture
 (ADR-013). ``db/seed_demo.sql`` still covers seed provisioning.
 """
+from dataclasses import dataclass
 from typing import NamedTuple, Protocol
 
 from ee.calibration import CalibrationRound
@@ -28,6 +29,21 @@ from src.schemas import (
     Utterance,
     Wearer,
 )
+
+
+@dataclass(frozen=True)
+class RevokedToken:
+    """A revoked caller token, keyed by its SHA-256 digest (ADR-018).
+
+    The digest is all the verify path needs — the raw token is never
+    persisted, so a table dump hands an attacker nothing replayable.
+    """
+
+    token_sha256: str
+    actor: str
+    revoked_at: str
+    revoked_by: str
+    reason: str = ""
 
 
 class StoredState(NamedTuple):
@@ -98,6 +114,18 @@ class Store(Protocol):
         """All recorded rounds for a wearer, ordered by index."""
         ...
 
+    def put_revocation(self, rev: RevokedToken) -> None:
+        """Record a revoked caller token (idempotent on digest)."""
+        ...
+
+    def is_token_revoked(self, token_sha256: str) -> bool:
+        """Whether this digest is on the revocation list."""
+        ...
+
+    def list_revocations(self) -> tuple[RevokedToken, ...]:
+        """All revocations, oldest first (admin surface)."""
+        ...
+
     def load_state(self) -> StoredState:
         """Full read for engine rehydration on boot."""
         ...
@@ -121,6 +149,7 @@ class MemoryStore:
         self.calibration_rounds: dict[
             tuple[str, int], tuple[CalibrationRound, str, str, str]
         ] = {}
+        self.revocations: dict[str, RevokedToken] = {}
 
     def put_tenant(self, tenant: Tenant) -> None:
         self.tenants[tenant.id] = tenant
@@ -196,6 +225,19 @@ class MemoryStore:
             r for (w, _), (r, _s, _t, _at) in
             sorted(self.calibration_rounds.items())
             if w == wearer_id
+        )
+
+    def put_revocation(self, rev: RevokedToken) -> None:
+        self.revocations[rev.token_sha256] = rev
+
+    def is_token_revoked(self, token_sha256: str) -> bool:
+        return token_sha256 in self.revocations
+
+    def list_revocations(self) -> tuple[RevokedToken, ...]:
+        return tuple(
+            sorted(
+                self.revocations.values(), key=lambda r: r.revoked_at
+            )
         )
 
     def load_state(self) -> StoredState:

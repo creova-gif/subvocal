@@ -34,7 +34,7 @@ SCALAR_ONLY: dict[str, set[str]] = {
 WINDOW_FIELDS = {"window"}  # -> start_ms / end_ms
 
 # non-record tables outside the src/schemas parity contract
-EE_TABLES = {"calibration_rounds"}
+EE_TABLES = {"calibration_rounds", "revoked_caller_tokens"}
 
 
 def table_columns(sql: str) -> dict[str, set[str]]:

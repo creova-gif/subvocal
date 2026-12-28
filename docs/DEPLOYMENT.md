@@ -14,6 +14,7 @@ and the **web** tier (Next.js — marketing site, field console at
 | `SUBVOCAL_API_URL` | web | yes in prod | API base URL the BFF proxies call (default `http://localhost:8321`) |
 | `SUBVOCAL_API_TOKEN` | web | with auth | Caller token the proxies inject server-side — never ships to browsers. Mint an `operator` token for the console's tenant |
 | `SUBVOCAL_DEMO_LICENSE` | web | for proof mint | License enabling `POST /api/share` → `POST /v1/reports/{id}/share` |
+| `SUBVOCAL_INQUIRY_WEBHOOK` | api | optional | URL receiving a JSON POST per `inquiry.received` (ADR-018); without it, poll `GET /v1/inquiries` |
 | `SUBVOCAL_TEST_DSN` | tests | for live-PG suite | Enables the live Postgres test classes |
 | `PORT` | web | optional | Standalone server port (default 3000) |
 
@@ -38,8 +39,9 @@ python3 -m srv.mint_caller --actor ops:<name> --role operator \
 python3 -m srv.mint_license
 ```
 
-Revocation is expiry-bound today — mint short-lived tokens and
-rotate; there is no revocation list yet (noted in ADR-014).
+Revoke a live token via `POST /v1/auth/revocations` (admin,
+digest-keyed — ADR-018); otherwise mint short-lived tokens and
+rotate on expiry.
 
 ## Run
 
