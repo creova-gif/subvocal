@@ -21,8 +21,10 @@ import argparse
 import json
 import os
 import re
+import sys
 import threading
 import time
+import urllib.request
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -51,14 +53,20 @@ from src.schemas import (
     from_dict,
     to_dict,
 )
-from srv.auth import AuthError, Caller, verify_caller_token
+from srv.auth import (
+    AuthError,
+    Caller,
+    caller_token_digest,
+    inspect_caller_token,
+    verify_caller_token,
+)
 from srv.share import (
     ShareError,
     mint_share_token,
     proof_of_decode_doc,
     verify_share_token,
 )
-from srv.store import MemoryStore, Store
+from srv.store import MemoryStore, RevokedToken, Store
 
 
 class ApiError(Exception):
@@ -71,6 +79,22 @@ def _new_events(engine: Engine, since: int) -> tuple[AuditEvent, ...]:
     return tuple(list(engine.audit)[since:])
 
 
+def _post_json(url: str, doc: dict[str, Any]) -> None:
+    """Fire the inquiry webhook (ADR-018). Runs on a daemon thread —
+    failures log and move on; the intake's 201 is already served."""
+    try:
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(doc).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5):
+            pass
+    except Exception as e:  # noqa: BLE001 — sink failures must not propagate
+        print(f"inquiry webhook failed: {e}", file=sys.stderr)
+
+
 class _App:
     """Holds engine + store; each handler runs under a lock."""
 
@@ -79,6 +103,7 @@ class _App:
         store: Store,
         secret: str | None = None,
         auth_required: bool = False,
+        inquiry_webhook: str | None = None,
     ) -> None:
         self.engine = Engine()
         self.store = store
@@ -100,6 +125,11 @@ class _App:
         self.lock = threading.Lock()
         # sliding-window limiter for the one public write surface
         self._inquiry_hits: dict[str, list[float]] = {}
+        # ADR-018: optional inquiry notification sink — env
+        # SUBVOCAL_INQUIRY_WEBHOOK or an explicit override (tests).
+        self.inquiry_webhook = inquiry_webhook or os.environ.get(
+            "SUBVOCAL_INQUIRY_WEBHOOK"
+        )
 
     # -- operations (called under self.lock) ----------------------------
 
@@ -435,7 +465,67 @@ class _App:
         )
         self.store.append_audit(_new_events(self.engine, since))
         self.store.put_inquiry(inquiry)
+        if self.inquiry_webhook:
+            # fire-and-forget: the 201 is already owed; a dead sink
+            # must not hold the request lock or the intake hostage
+            threading.Thread(
+                target=_post_json,
+                args=(
+                    self.inquiry_webhook,
+                    {
+                        "type": "inquiry.received",
+                        "id": inquiry.id,
+                        "name": inquiry.name,
+                        "organization": inquiry.organization,
+                        "email": inquiry.email,
+                        "interest": inquiry.interest.value,
+                        "message": inquiry.message,
+                        "at": inquiry.created_at,
+                    },
+                ),
+                daemon=True,
+            ).start()
         return inquiry
+
+    def revoke_caller_token(
+        self, doc: dict[str, Any], actor: str
+    ) -> dict[str, Any]:
+        """ADR-018: put a caller token's digest on the revocation
+        list. The presented token must verify — revoking garbage is
+        meaningless and would let anyone plant rows. Idempotent."""
+        token = str(doc.get("token", "")).strip()
+        if not token:
+            raise ApiError(400, "missing token to revoke")
+        try:
+            payload = inspect_caller_token(token, self.secret or "")
+        except AuthError as e:
+            raise ApiError(400, f"cannot revoke: {e}") from e
+        digest = caller_token_digest(token)
+        if self.store.is_token_revoked(digest):
+            return {"revoked": digest, "actor": payload["actor"]}
+        at = str(doc.get("at", "")) or datetime.now(UTC).isoformat()
+        rev = RevokedToken(
+            token_sha256=digest,
+            actor=str(payload["actor"]),
+            revoked_at=at,
+            revoked_by=actor,
+            reason=str(doc.get("reason", "")),
+        )
+        since = len(self.engine.audit)
+        self.engine.audit.append(
+            at=rev.revoked_at, actor=actor,
+            action="caller.revoked",
+            entity_type="CallerToken", entity_id=digest[:16],
+            tenant_id="",
+            payload={
+                "token_sha256": digest,
+                "token_actor": rev.actor,
+                "reason": rev.reason,
+            },
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        self.store.put_revocation(rev)
+        return {"revoked": digest, "actor": rev.actor}
 
     def audit_verify(self, tenant_id: str | None) -> dict[str, Any]:
         """Partner-facing chain check (ADR-016). Returns the tenant's
@@ -751,6 +841,24 @@ def _routes(
         return 200, {
             "inquiries": [to_dict(q) for q in app.store.list_inquiries()]
         }
+    if method == "GET" and path == "/v1/auth/revocations":
+        _admin_only(caller)
+        return 200, {
+            "revocations": [
+                {
+                    "token_sha256": r.token_sha256,
+                    "actor": r.actor,
+                    "revoked_at": r.revoked_at,
+                    "revoked_by": r.revoked_by,
+                    "reason": r.reason,
+                }
+                for r in app.store.list_revocations()
+            ]
+        }
+    if method == "POST" and path == "/v1/auth/revocations":
+        assert body is not None
+        _admin_only(caller)
+        return 201, app.revoke_caller_token(body, actor)
     if method == "POST" and path.endswith("/share") and path.startswith(
         "/v1/reports/"
     ):
@@ -873,6 +981,11 @@ def make_handler(app: _App):
                 except AuthError as e:
                     self._reply(401, {"error": str(e)})
                     return
+                if app.store.is_token_revoked(caller_token_digest(cred)):
+                    self._reply(
+                        401, {"error": "caller token revoked"}
+                    )
+                    return
                 actor = caller.actor
             body: dict[str, Any] | None = None
             try:
@@ -917,9 +1030,11 @@ def create_server(
     port: int = 8321,
     secret: str | None = None,
     auth_required: bool = False,
+    inquiry_webhook: str | None = None,
 ) -> ThreadingHTTPServer:
     app = _App(
-        store or MemoryStore(), secret=secret, auth_required=auth_required
+        store or MemoryStore(), secret=secret,
+        auth_required=auth_required, inquiry_webhook=inquiry_webhook,
     )
     return ThreadingHTTPServer((host, port), make_handler(app))
 

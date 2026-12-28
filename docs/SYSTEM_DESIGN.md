@@ -46,8 +46,10 @@ choices as a system.
 - Roles: `admin` (platform, cross-tenant) / `operator` (scoped to
   `tenant_id`). Enforcement: `_admin_only`, `_scoped`,
   `_resource_scoped`, `_tenant_filter`.
-- Known limits (tracked): no revocation list (mitigate with short
-  expiry), coarse roles (no per-route scopes).
+- Revocation: digest-keyed denylist — `POST /v1/auth/revocations`
+  kills a live token on demand (ADR-018).
+- Known limit (tracked): coarse roles — no per-route scopes; trigger
+  is a third duty (ADR-018).
 
 ## ee boundary (ADR-005)
 

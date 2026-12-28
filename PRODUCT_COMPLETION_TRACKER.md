@@ -33,10 +33,10 @@ that partners recompute client-side.
 
 | Item | Kind | State |
 | --- | --- | --- |
-| Caller-token revocation | security | Expiry-bound only; rotate short-lived tokens. ADR-014 |
-| Per-route scopes on tokens | security | Roles are coarse (admin/operator). ADR-014 |
-| Migration locking | reliability | `schema_migrations` has no advisory lock for concurrent applies. ADR-012 |
-| Inquiry notification hook | product | `POST /v1/inquiries` persists; no webhook/email fanout — poll `GET /v1/inquiries`. ADR-017 |
+| ~~Caller-token revocation~~ | resolved | Digest denylist + `POST /v1/auth/revocations` (ADR-018) |
+| Per-route scopes on tokens | deferred w/ trigger | Evaluated in ADR-018; add when a third duty exists |
+| ~~Migration locking~~ | resolved | `pg_advisory_lock` on apply + rollback |
+| ~~Inquiry notification hook~~ | resolved | `SUBVOCAL_INQUIRY_WEBHOOK` sink (ADR-018) |
 | Deploy target | release | ⛔ No authorized host/credentials. `docs/DEPLOYMENT.md` is verified runbook; Dockerfile + CI repro image exist |
 | Monitoring sink | release | ⛔ Hooks documented (`/healthz`, `/v1/audit` verified flag); no provisioned sink |
 | M3 field gate | product | ⛔ Requires real wearers + captures; harness is synthetic |
@@ -82,10 +82,10 @@ that partners recompute client-side.
 
 | # | Issue | Severity | Owner/Note |
 | --- | --- | --- | --- |
-| I-1 | Token revocation list | med | ADR-014 follow-up; short-lived minting is the mitigation |
-| I-2 | Per-route token scopes | med | ADR-014 follow-up |
+| I-1 | ~~Token revocation list~~ | resolved | digest denylist + `POST /v1/auth/revocations` (ADR-018, migration 0003) |
+| I-2 | Per-route token scopes | deferred w/ trigger | evaluated in ADR-018 — add when a third duty exists (e.g. read-only) |
 | I-3 | ~~Migration advisory lock~~ | resolved | `pg_advisory_lock` on apply + rollback paths (`srv/migrate.py`) |
-| I-4 | Inquiry notifications | low | ADR-017; admin poll works today |
+| I-4 | ~~Inquiry notifications~~ | resolved | `SUBVOCAL_INQUIRY_WEBHOOK` sink POSTs inquiry docs (ADR-018) |
 | I-5 | ~~A11y audit pass~~ | resolved | console selects labeled, event log aria-live, focus/reduced-motion verified |
 | I-6 | ~~Web perf budget~~ | resolved | measured: 103–107 kB first-load JS, under <200 kB budget |
 

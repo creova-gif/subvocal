@@ -160,3 +160,16 @@ CREATE TABLE IF NOT EXISTS partner_inquiries (
     message       text NOT NULL,
     created_at    text NOT NULL
 );
+
+-- Caller-token revocations (ADR-018): digests only, never tokens.
+-- Platform-scoped service table — verify path refuses any token whose
+-- SHA-256 appears here; the chain records caller.revoked events.
+CREATE TABLE IF NOT EXISTS revoked_caller_tokens (
+    token_sha256 text PRIMARY KEY,
+    actor        text NOT NULL,
+    revoked_at   text NOT NULL,
+    revoked_by   text NOT NULL,
+    reason       text NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS revoked_caller_tokens_actor_idx
+    ON revoked_caller_tokens (actor);

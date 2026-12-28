@@ -238,7 +238,7 @@ SCHEMA_TABLES = {
     "tenants", "devices", "wearers", "command_lexicons",
     "capture_sessions", "channel_specs", "signal_refs", "utterances",
     "decode_reports", "decoder_metrics", "calibration_rounds",
-    "audit_events", "schema_migrations",
+    "audit_events", "schema_migrations", "revoked_caller_tokens",
 }
 
 
@@ -262,7 +262,9 @@ class TestMigrationsLive(unittest.TestCase):
 
     def test_apply_pending_creates_full_schema_once(self):
         applied = m.apply_pending(self.conn)
-        self.assertEqual([x.version for x in applied], ["0001"])
+        self.assertEqual(
+            [x.version for x in applied], ["0001", "0002", "0003"]
+        )
         with self.conn.cursor() as cur:
             cur.execute(
                 "SELECT table_name FROM information_schema.tables "

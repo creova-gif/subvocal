@@ -71,12 +71,13 @@ Core loop works end-to-end on real infrastructure, no mock paths:
 
 ## Known limitations / deferred work
 
-- **Token revocation:** caller tokens are expiry-only; rotate via
-  short TTLs (ADR-014).
-- **Inquiry notifications:** admins poll `GET /v1/inquiries`; no
-  email/webhook on `inquiry.received` (ADR-017).
-- **Migration locking:** no `pg_advisory_lock` for concurrent
-  deploys (ADR-015).
+- **Token revocation:** resolved — digest denylist via
+  `POST /v1/auth/revocations` (ADR-018); still rotate on expiry.
+- **Inquiry notifications:** resolved — `SUBVOCAL_INQUIRY_WEBHOOK`
+  sink POSTs each `inquiry.received` (ADR-018); admin poll remains
+  the fallback.
+- **Migration locking:** resolved — `pg_advisory_lock` wraps apply
+  and rollback (ADR-012/015).
 - **Scopes:** two roles (admin/operator); no per-route permissions
   (ADR-014).
 - **Tenant self-serve:** tenants/wearers provision via admin or
@@ -85,7 +86,7 @@ Core loop works end-to-end on real infrastructure, no mock paths:
 
 ## Test evidence
 
-`pytest tests/`: 192 passed, 3 skipped (live-PG-gated without DSN),
+`pytest tests/`: 200 passed, 3 skipped (live-PG-gated without DSN),
 69 subtests. `ruff check`: clean. `mypy src benchmarks evals ee srv`:
 28 files clean. `next build`: 20 routes, 103 kB first load.
 Live-PG smoke (2026-12-28): provision → open → close → decode →
