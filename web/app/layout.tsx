@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { Caveat, IBM_Plex_Mono, Inter, Zilla_Slab } from "next/font/google";
+import { Archivo, Caveat, Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
-const display = Zilla_Slab({
+const display = Archivo({
   subsets: ["latin"],
-  weight: ["600", "700"],
+  weight: ["600", "700", "800"],
   variable: "--font-display",
 });
 const ui = Inter({
   subsets: ["latin"],
   variable: "--font-ui",
 });
-const mono = IBM_Plex_Mono({
+const mono = JetBrains_Mono({
   subsets: ["latin"],
   weight: ["400", "600"],
   variable: "--font-mono",

@@ -2,10 +2,12 @@
 
 <!-- impeccable:design-schema 1 -->
 
-Visual world recorded from the Paper brand kit (12 pages, approved
-board-by-board) and the shipped night console. Marketing and reading
-surfaces sit on the light palette; instrument surfaces (console, proof,
-capture views) stay night.
+Visual world from the Paper kit **"Subvocal — Brand Identity & Product
+Kit"** (file `01MAVHXB0JEDJ3QPSMP575JVFR`, 12 pages Pa1–PaC) — the
+authoritative reference. Tokens below are kit-exact; screens implement
+kit artboards 06a (landing), 04a (console), 04d (proof of decode).
+Marketing and reading surfaces sit on the light palette; instrument
+surfaces (console, proof, capture views) stay night.
 
 ## World
 
@@ -17,46 +19,56 @@ page refuses to overclaim.
 
 ## Palette
 
-Light (marketing, docs, legal — bone ground):
+Light (marketing, docs, legal — CSS `--s-*`, kit values):
 
 | token | value | role |
 |---|---|---|
-| `--bone` | `#ece8dc` | page ground |
-| `--bone-raise` | `#f4f1e8` | cards, chrome |
-| `--bone-line` | `#d6d0bf` | hairlines, borders |
-| `--ink` | `#26302f` | weathered slate — body ink |
-| `--ink-mute` | `#67706b` | secondary text |
-| `--verdigris` | `#1f7a6a` | signal, links, primary action (darkened for AA on bone) |
-| `--copper` | `#b06a28` | contact, secondary accent |
-| `--oxide` | `#a8503a` | warn/destructive |
+| `--s-paper` | `#FCFBF8` | raised surface, cards |
+| `--s-bone` | `#F1EEE7` | page ground |
+| `--s-bone-deep` | `#E8E4DA` | quiet trace bars, recessed |
+| `--s-line` | `#DCD8CD` | hairlines, borders |
+| `--s-ink` | `#22272A` | body ink |
+| `--s-ink-soft` | `#3D4447` | secondary ink |
+| `--s-mute` | `#697076` | muted text |
+| `--s-faint` | `#9EA39C` | labels, captions |
+| `--s-verdigris` | `#1E7A6B` | signal, links |
+| `--s-verdigris-deep` | `#14594D` | hover, pressed |
+| `--s-verdigris-soft` | `#4E9E8F` | soft accent |
+| `--s-copper` | `#B4713B` | secondary accent |
+| `--s-copper-soft` | `#D09A6A` | soft copper |
+| `--s-reagent` | `#2F8A4E` | ok / healthy |
+| `--s-amber` | `#C78A1E` | flagged / watch |
+| `--s-oxide` | `#A8432A` | warn / destructive |
+| `--s-signal` | `#3E6D8E` | informational |
 
-Night (instrument surfaces — console, proof):
+Night (instrument surfaces — bare CSS vars):
 
 | token | value |
 |---|---|
-| `--bg` | `#171c1e` |
-| `--raise` | `#1f2528` |
-| `--line` | `#2b3337` |
-| `--mute` | `#8a9490` |
-| `--ink` | `#f1eee7` |
-| `--verdigris` | `#58b8a6` |
-| `--copper` | `#d9a05f` |
-| `--warn` | `#d97757` |
+| `--bg` | `#151A1C` |
+| `--raise` | `#1E2427` |
+| `--line` | `#2E363A` |
+| `--mute` | `#8A918F` |
+| `--ink` | `#EFEDE6` |
+| `--verdigris` | `#4E9E8F` |
+| `--copper` | `#D09A6A` |
+| `--warn` | `#D97757` |
+| `--reagent` | `#2F8A4E` |
 
 ## Type
 
-Four voices, fixed pairing:
+Four voices, fixed pairing (kit fonts):
 
-- **Display — Zilla Slab** (600/700): headlines and large statements.
-  Slab for measurement plates and stenciled field labels.
+- **Display — Archivo** (700/800): headlines, hero statements, stat
+  numerals. Tight tracking (-0.02…-0.03em).
 - **UI — Inter** (400/500/600): body, controls, navigation.
-- **Data — IBM Plex Mono** (400/600): hashes, metrics, session ids,
-  sequence numbers, code.
+- **Data — JetBrains Mono** (400/600): hashes, metrics, session ids,
+  sequence numbers, micro-labels (tracked uppercase).
 - **Margin — Caveat** (500): margin notes and annotations only, never
   body copy.
 
-Scale: display 2.6–3.4rem/700 tight (-0.02em), section heads 1.3rem/600,
-body 0.95rem/400 at ≤68ch, mono data 0.78–0.85rem.
+Scale: hero display to 5.25rem/800, section heads 1.6rem/700,
+body 0.95rem/400 at ≤68ch, mono data 0.66–0.85rem.
 
 ## Signature motif
 

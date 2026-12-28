@@ -11,7 +11,7 @@ export function Wordmark() {
         <i style={{ height: 7 }} />
         <i style={{ height: 4 }} />
       </span>
-      SUBVOCAL
+      subvocal
     </Link>
   );
 }
