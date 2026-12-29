@@ -27,4 +27,5 @@ Solo-maintainer repo, private. Approvals are convention, not
 enforced branch protection — flagged to owner as external decision
 (tracker §5). Self-review follows the checklist; nothing merges
 without the checklist passing.
-| #6 | `feat/cycle5-openapi-obs` | `GET /v1/metrics` admin counters (monitoring-sink surface), `docs/openapi.yaml` OpenAPI 3.1 spec, dependabot config, branch-protection blocker recorded | 203 tests, ruff, mypy — local green; Actions billing-blocked | self-checklist | open | awaiting review |
+| #6 | `feat/cycle5-openapi-obs` | `GET /v1/metrics` admin counters (monitoring-sink surface), `docs/openapi.yaml` OpenAPI 3.1 spec, dependabot config, branch-protection blocker recorded | 203 tests, ruff, mypy — local green; Actions billing-blocked | self-checklist | merged `4394bab` | shipped |
+| #7 | `feat/iso27001-readiness` | ISO 27001 readiness: `docs/compliance/` six-doc suite (SoA 93 controls: 28✅/39◐/8○/18N/A), offboard+erasure+export routes (`tenant.offboarded`/`wearer.erased`/`inquiry.erased`/`tenant.exported`), THREAT_MODEL expanded | 211 tests, ruff, mypy — local green; Actions billing-blocked | self-checklist | open | awaiting review |

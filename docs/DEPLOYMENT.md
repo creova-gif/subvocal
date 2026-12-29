@@ -96,10 +96,15 @@ Then walk `docs/DEMO.md` end-to-end.
 
 - Postgres is the system of record — standard `pg_dump` schedule;
   `pg_dump -t audit_events` is the integrity-critical table.
-- Any tenant can self-export canonically: `src/export.export_tenant`
-  emits an `ExportBundle` of records + SHA-256 checksums — usable for
-  DR seed and exit-portability (a Day-1 moat: customer data is never
-  trapped). It is a library call today, not an HTTP route.
+- Any tenant can self-export canonically: `GET /v1/export` (operator
+  pinned to own tenant; admin passes `?tenant=`) wraps
+  `src/export.export_tenant` — `ExportBundle` of records + SHA-256
+  checksums, usable for DR seed and exit-portability (a Day-1 moat:
+  customer data is never trapped). Emits `tenant.exported`.
+- Offboarding: `DELETE /v1/tenants/{id}` (admin) removes the tenant
+  and all tenant-scoped rows in one transaction — `audit_events` are
+  kept by design (chain integrity). `DELETE /v1/wearers/{id}` is
+  data-subject erasure; `DELETE /v1/inquiries/{id}` clears intake PII.
 - Restore path: `pg_restore`, then boot the API — hydration +
   chain verification is the built-in integrity check.
 
@@ -109,6 +114,7 @@ Then walk `docs/DEMO.md` end-to-end.
   chain hydrated cleanly.
 - `GET /v1/audit` returns a `verified` flag — a `false` there is a
   page-worthy integrity signal, not a soft error.
-- `GET /v1/inquiries` (admin) is the partner funnel — poll it, there
-  is no notification hook yet (noted in ADR-017).
+- `GET /v1/inquiries` (admin) is the partner funnel — poll it, or set
+  `SUBVOCAL_INQUIRY_WEBHOOK` to receive each `inquiry.received` as a
+  POST (ADR-018).
 - API logs are stdlib stderr — ship to the platform log sink.

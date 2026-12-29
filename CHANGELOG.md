@@ -4,6 +4,9 @@ All notable changes to `subvocal` are documented in this file.
 
 ## [Unreleased]
 ### Added
+- ISO 27001:2022 readiness pass: `docs/compliance/` suite — GAP_ANALYSIS (clauses 4–10), STATEMENT_OF_APPLICABILITY (all 93 Annex A controls with cited evidence; 28✅/39◐/8○/18N/A), ISMS_SCOPE, RISK_REGISTER (L×I seeded from the threat model), POLICIES (full set, all DRAFT pending founder signature), EVIDENCE_INDEX. `docs/THREAT_MODEL.md` expanded from stub to actors/assets/controls/residuals.
+- Offboarding & erasure (the gap sweep's #1 finding — creation existed everywhere, dissolution nowhere): `DELETE /v1/tenants/{id}` (admin, ordered cascade in one transaction, `audit_events` preserved for chain integrity, `tenant.offboarded` event with row counts), `DELETE /v1/wearers/{id}` (tenant-scoped data-subject erasure, 404-not-403 on foreign tenant, `wearer.erased`), `DELETE /v1/inquiries/{id}` (admin intake-PII erasure, `inquiry.erased`). Store port + MemoryStore + PostgresStore delete methods; `PostgresStore` deletes wrapped in a single `conn.transaction()`. `tests/test_offboarding.py` (8 tests).
+- `GET /v1/export` — the canonical ExportBundle is now HTTP-reachable (was library-only): operators pinned to own tenant, admins pass `?tenant=`; `tenant.exported` audit event. OpenAPI + API_REFERENCE + DEPLOYMENT synced; stale "no notification hook" line corrected.
 - Ops observability: `GET /v1/metrics` (admin) — uptime + request/method/status-class counters and domain counters (`inquiries.received`, `sessions.opened`, `sessions.decoded`, `auth.revocations`); in-process, scrape target for a monitoring sink. `tests/test_metrics.py` (3 tests).
 - `docs/openapi.yaml` — OpenAPI 3.1 spec of the full route table (integration readiness).
 - `.github/dependabot.yml` — weekly pip/npm/github-actions update PRs.

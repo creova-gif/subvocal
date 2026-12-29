@@ -320,6 +320,65 @@ class PostgresStore(Store):
             )
             return tuple(RevokedToken(*r) for r in cur.fetchall())
 
+    def delete_tenant(self, tenant_id: str) -> dict[str, int]:
+        """Ordered cascade in one transaction — children of sessions
+        (channel_specs, signal_refs, decoder_metrics) cascade via FK.
+        audit_events are never touched (chain integrity)."""
+        counts: dict[str, int] = {}
+        with self._conn.transaction(), self._conn.cursor() as cur:
+            for key, sql in (
+                ("calibration_rounds",
+                 "DELETE FROM calibration_rounds WHERE tenant_id = %s"),
+                ("reports",
+                 "DELETE FROM decode_reports WHERE tenant_id = %s"),
+                ("utterances",
+                 "DELETE FROM utterances WHERE tenant_id = %s"),
+                ("sessions",
+                 "DELETE FROM capture_sessions WHERE tenant_id = %s"),
+                ("devices",
+                 "DELETE FROM devices WHERE tenant_id = %s"),
+                ("wearers",
+                 "DELETE FROM wearers WHERE tenant_id = %s"),
+                ("tenants",
+                 "DELETE FROM tenants WHERE id = %s"),
+            ):
+                cur.execute(sql, (tenant_id,))
+                if cur.rowcount:
+                    counts[key] = cur.rowcount
+        return counts
+
+    def delete_wearer(self, wearer_id: str) -> dict[str, int]:
+        """Data-subject erasure: the wearer's session subtree, their
+        calibration rounds, then the wearer row — one transaction."""
+        counts: dict[str, int] = {}
+        with self._conn.transaction(), self._conn.cursor() as cur:
+            for key, sql in (
+                ("calibration_rounds",
+                 "DELETE FROM calibration_rounds WHERE wearer_id = %s"),
+                ("reports",
+                 ("DELETE FROM decode_reports WHERE session_id IN"
+                  " (SELECT id FROM capture_sessions WHERE wearer_id = %s)")),
+                ("utterances",
+                 ("DELETE FROM utterances WHERE session_id IN"
+                  " (SELECT id FROM capture_sessions WHERE wearer_id = %s)")),
+                ("sessions",
+                 "DELETE FROM capture_sessions WHERE wearer_id = %s"),
+                ("wearers",
+                 "DELETE FROM wearers WHERE id = %s"),
+            ):
+                cur.execute(sql, (wearer_id,))
+                if cur.rowcount:
+                    counts[key] = cur.rowcount
+        return counts
+
+    def delete_inquiry(self, inquiry_id: str) -> bool:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM partner_inquiries WHERE id = %s",
+                (inquiry_id,),
+            )
+            return int(cur.rowcount) > 0
+
     def append_audit(self, events: tuple[AuditEvent, ...]) -> None:
         with self._conn.cursor() as cur:
             cur.executemany(
