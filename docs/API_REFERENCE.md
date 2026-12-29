@@ -45,6 +45,10 @@ The token is the actor — `X-Actor` is ignored once auth is on.
 | `POST /v1/auth/revocations` | admin | revoke a caller token `{token, reason?, at?}` → digest |
 | `GET /v1/auth/revocations` | admin | list revocations (digests only) |
 | `GET /v1/metrics` | admin | uptime + request/method/status-class/domain counters (monitoring-sink surface) |
+| `GET /v1/export?tenant=` | caller-scoped | canonical ExportBundle (manifest + per-record checksums); operator pinned, admin names tenant |
+| `DELETE /v1/tenants/{id}` | admin | full offboard cascade — all tenant rows; audit chain kept; `tenant.offboarded` |
+| `DELETE /v1/wearers/{id}` | tenant-scoped | data-subject erasure — wearer + session subtree; `wearer.erased` |
+| `DELETE /v1/inquiries/{id}` | admin | intake-PII erasure; `inquiry.erased` |
 | `GET /v1/calibration?wearer=&tag=` | resource-scoped + license | calibration report |
 | `POST /v1/calibration/rounds` | resource-scoped + license | record calibration round |
 | `POST /v1/packs/install` | admin + license | install language pack |

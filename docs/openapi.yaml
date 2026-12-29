@@ -22,6 +22,7 @@ tags:
   - name: audit
   - name: commercial
   - name: auth
+  - name: compliance
 paths:
   /healthz:
     get:
@@ -339,6 +340,64 @@ paths:
       responses:
         "200": {description: ProofOfDecode doc — metrics, decoder profile, model version, result tag, audit attestation anchor. No tenant/wearer/transcript internals., content: {application/json: {schema: {type: object}}}}
         "403": {description: Invalid or expired share token.}
+  /v1/export:
+    get:
+      tags: [compliance]
+      summary: Tenant data export (portability — caller-scoped)
+      description: >-
+        Operators are pinned to their own tenant; admins must pass
+        `?tenant=`. Emits the canonical ExportBundle — manifest with
+        per-record SHA-256 checksums + records. Records a
+        `tenant.exported` audit event.
+      parameters:
+        - {name: tenant, in: query, schema: {type: string}, description: "Required for admin; ignored (pinned) for operators."}
+      responses:
+        "200": {description: "ExportBundle (manifest, records).", content: {application/json: {schema: {type: object}}}}
+        "400": {description: "Missing ?tenant= for an admin caller."}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: Unknown tenant.}
+  /v1/tenants/{id}:
+    delete:
+      tags: [compliance]
+      summary: Offboard a tenant (admin) — cascades all tenant data
+      description: >-
+        Removes devices, wearers, sessions (+ channel/signal children),
+        utterances, reports, calibration rounds, and the tenant row in
+        one transaction. `audit_events` are kept — the hash chain is
+        the integrity spine. Emits `tenant.offboarded` with row counts.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: "{offboarded, removed: {kind: count}}.", content: {application/json: {schema: {type: object}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: Unknown tenant.}
+  /v1/wearers/{id}:
+    delete:
+      tags: [compliance]
+      summary: Erase a wearer + session subtree (data-subject erasure)
+      description: >-
+        Tenant-scoped: operators erase their own tenant's wearers;
+        foreign-tenant gets 404 (no existence oracle). Emits
+        `wearer.erased` with row counts.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: "{erased, removed: {kind: count}}.", content: {application/json: {schema: {type: object}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {description: Unknown or foreign-tenant wearer.}
+  /v1/inquiries/{id}:
+    delete:
+      tags: [compliance]
+      summary: Erase a partner inquiry (admin) — PII erasure
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: "{erased: id}. Emits inquiry.erased.", content: {application/json: {schema: {type: object}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: Unknown inquiry.}
   /v1/audit:
     get:
       tags: [audit]

@@ -41,6 +41,7 @@ from ee.license import (
 from ee.packs import LanguagePack, install_pack
 from src.audit import GENESIS_DIGEST, AuditEvent
 from src.engine import DecodeHypothesis, Engine, EngineError
+from src.export import export_tenant
 from src.schemas import (
     CommandKind,
     DecoderProfile,
@@ -216,6 +217,129 @@ class _App:
             self.store.put_wearer(w)
             return w
         raise ApiError(400, f"unknown provisioning kind {kind}")
+
+    # -- offboarding & erasure (compliance: lifecycle end) -----------
+    # Audit-first posture: the event lands on the hash chain, then the
+    # cascade removes content — the chain keeps tenant_id references
+    # (ids, not personal data) so evidence survives deletion.
+
+    def _evict_session(self, sid: str) -> None:
+        self.engine.sessions.pop(sid, None)
+        self.engine.signal_refs.pop(sid, None)
+        for coll in (self.engine.utterances, self.engine.reports):
+            for rid in [
+                k for k, r in coll.items() if r.session_id == sid
+            ]:
+                coll.pop(rid, None)
+
+    def _evict_tenant(self, tenant_id: str) -> None:
+        for sid in [
+            s.id for s in self.engine.sessions.values()
+            if s.tenant_id == tenant_id
+        ]:
+            self._evict_session(sid)
+        for did in [
+            d.id for d in self.engine.devices.values()
+            if d.tenant_id == tenant_id
+        ]:
+            self.engine.devices.pop(did, None)
+
+    def offboard_tenant(
+        self, tenant_id: str, actor: str, at: str
+    ) -> dict[str, Any]:
+        """Full tenant dissolution (admin): cascade data rows, keep the
+        audit chain, evict engine state. Idempotent shape — a missing
+        tenant is a 404, not a silent 200."""
+        if self.store.get_tenant(tenant_id) is None:
+            raise ApiError(404, f"unknown tenant {tenant_id}")
+        counts = self.store.delete_tenant(tenant_id)
+        since = len(self.engine.audit)
+        self.engine.audit.append(
+            at=at, actor=actor, action="tenant.offboarded",
+            entity_type="Tenant", entity_id=tenant_id,
+            tenant_id=tenant_id,
+            payload={k: str(v) for k, v in sorted(counts.items())},
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        self._evict_tenant(tenant_id)
+        return {"offboarded": tenant_id, "removed": counts}
+
+    def erase_wearer(
+        self, wearer_id: str, actor: str, at: str
+    ) -> dict[str, Any]:
+        """Data-subject erasure: wearer + their session subtree."""
+        w = self.store.get_wearer(wearer_id)
+        if w is None:
+            raise ApiError(404, f"unknown wearer {wearer_id}")
+        counts = self.store.delete_wearer(wearer_id)
+        since = len(self.engine.audit)
+        self.engine.audit.append(
+            at=at, actor=actor, action="wearer.erased",
+            entity_type="Wearer", entity_id=wearer_id,
+            tenant_id=w.tenant_id,
+            payload={k: str(v) for k, v in sorted(counts.items())},
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        for sid in [
+            s.id for s in self.engine.sessions.values()
+            if s.wearer_id == wearer_id
+        ]:
+            self._evict_session(sid)
+        return {"erased": wearer_id, "removed": counts}
+
+    def erase_inquiry(
+        self, inquiry_id: str, actor: str, at: str
+    ) -> dict[str, Any]:
+        """PII erasure on the partner-intake record."""
+        if not self.store.delete_inquiry(inquiry_id):
+            raise ApiError(404, f"unknown inquiry {inquiry_id}")
+        since = len(self.engine.audit)
+        self.engine.audit.append(
+            at=at, actor=actor, action="inquiry.erased",
+            entity_type="PartnerInquiry", entity_id=inquiry_id,
+            tenant_id="platform",
+            payload={},
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        return {"erased": inquiry_id}
+
+    def export_tenant_state(
+        self, tenant_id: str, actor: str, at: str
+    ) -> dict[str, Any]:
+        """HTTP surface for src.export — the portability/exit right.
+        Bundle carries per-record SHA-256 checksums."""
+        tenant = self.store.get_tenant(tenant_id)
+        if tenant is None:
+            raise ApiError(404, f"unknown tenant {tenant_id}")
+        records: list[Any] = [tenant]
+        records += self.store.list_wearers(tenant_id)
+        records += [
+            d for d in self.engine.devices.values()
+            if d.tenant_id == tenant_id
+        ]
+        records += [
+            s for s in self.engine.sessions.values()
+            if s.tenant_id == tenant_id
+        ]
+        records += [
+            u for u in self.engine.utterances.values()
+            if u.tenant_id == tenant_id
+        ]
+        records += [
+            r for r in self.engine.reports.values()
+            if r.tenant_id == tenant_id
+        ]
+        bundle = export_tenant(tenant_id, records, at)
+        since = len(self.engine.audit)
+        self.engine.audit.append(
+            at=at, actor=actor, action="tenant.exported",
+            entity_type="Tenant", entity_id=tenant_id,
+            tenant_id=tenant_id,
+            payload={"record_count": str(bundle.record_count())},
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        doc: dict[str, Any] = json.loads(bundle.to_bytes().decode("utf-8"))
+        return doc
 
     def _require_org_row(self, tenant_id: str, wearer_id: str) -> None:
         """open_session references must exist — the same check the
@@ -834,6 +958,38 @@ def _routes(
             raise ApiError(404, f"unknown report {rid}")
         _resource_scoped(caller, r.tenant_id)
         return 200, to_dict(r)
+    if method == "GET" and path == "/v1/export":
+        # portability surface: operators are pinned to their tenant,
+        # admins must name one
+        tenant = (query.get("tenant") or [""])[0] or None
+        if caller is not None and caller.tenant_id is not None:
+            tenant = caller.tenant_id
+        if not tenant:
+            raise ApiError(400, "export requires ?tenant=<id>")
+        _scoped(caller, tenant)
+        return 200, app.export_tenant_state(
+            tenant, actor, datetime.now(UTC).isoformat()
+        )
+    if method == "DELETE" and path.startswith("/v1/tenants/"):
+        tid = path.rsplit("/", 1)[-1]
+        _admin_only(caller)
+        return 200, app.offboard_tenant(
+            tid, actor, datetime.now(UTC).isoformat()
+        )
+    if method == "DELETE" and path.startswith("/v1/wearers/"):
+        wid = path.rsplit("/", 1)[-1]
+        w = app.store.get_wearer(wid)
+        if w is not None:
+            _resource_scoped(caller, w.tenant_id)
+        return 200, app.erase_wearer(
+            wid, actor, datetime.now(UTC).isoformat()
+        )
+    if method == "DELETE" and path.startswith("/v1/inquiries/"):
+        qid = path.rsplit("/", 1)[-1]
+        _admin_only(caller)
+        return 200, app.erase_inquiry(
+            qid, actor, datetime.now(UTC).isoformat()
+        )
     if method == "GET" and path == "/v1/audit":
         # operators always see their own slice; admin picks via
         # ?tenant= or notarizes the whole chain
@@ -1040,6 +1196,9 @@ def make_handler(app: _App):
 
         def do_POST(self) -> None:
             self._dispatch("POST")
+
+        def do_DELETE(self) -> None:
+            self._dispatch("DELETE")
 
         def log_message(self, fmt: str, *args: Any) -> None:
             pass

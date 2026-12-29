@@ -51,7 +51,9 @@ attacker model. This doc is what runs and what it guarantees.
 | --- | --- | --- |
 | ~~No token revocation list~~ | resolved — digest denylist `POST /v1/auth/revocations` | ADR-018, I-1 |
 | Coarse roles (no per-route scopes) | admin/operator split covers current surface; trigger for scopes = a third duty | ADR-018, I-2 |
-| No inquiry notification | admin polls `GET /v1/inquiries` | ADR-017, I-4 |
+| ~~No inquiry notification~~ | resolved — `SUBVOCAL_INQUIRY_WEBHOOK` sink (ADR-018) | ADR-017, I-4 |
+| ~~No offboard/erasure path~~ | resolved — `DELETE /v1/{tenants,wearers,inquiries}/{id}` + `GET /v1/export`; audit chain kept | ISO pass |
+| Retention schedule | none codified — erasure is on-demand, not scheduled | compliance/POLICIES (draft) |
 | Public intake abuse | sliding-window limiter (`INQUIRY_MAX_PER_SOURCE`/`INQUIRY_WINDOW_S` → 429); no distributed lock | ADR-017 |
 | ~~Migration concurrency~~ | resolved — `pg_advisory_lock` wraps apply + rollback in `srv/migrate.py` | ADR-012, I-3 |
 

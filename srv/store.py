@@ -126,6 +126,22 @@ class Store(Protocol):
         """All revocations, oldest first (admin surface)."""
         ...
 
+    def delete_tenant(self, tenant_id: str) -> dict[str, int]:
+        """Cascade-remove every tenant-scoped row; returns per-kind
+        counts for the audit payload. ``audit_events`` are NOT touched —
+        the hash chain is the integrity spine (offboarding erases
+        content, never evidence)."""
+        ...
+
+    def delete_wearer(self, wearer_id: str) -> dict[str, int]:
+        """Erase a wearer + their session subtree — the data-subject
+        erasure path. Same audit-chain preservation rule."""
+        ...
+
+    def delete_inquiry(self, inquiry_id: str) -> bool:
+        """Erase one intake record (PII). False when the id is unknown."""
+        ...
+
     def load_state(self) -> StoredState:
         """Full read for engine rehydration on boot."""
         ...
@@ -239,6 +255,78 @@ class MemoryStore:
                 self.revocations.values(), key=lambda r: r.revoked_at
             )
         )
+
+    def _drop_sessions(self, sids: set[str]) -> dict[str, int]:
+        """Pop sessions + their signal refs; returns counts."""
+        counts = {"sessions": 0, "signal_refs": 0}
+        for sid in sids:
+            if self.sessions.pop(sid, None) is not None:
+                counts["sessions"] += 1
+            counts["signal_refs"] += len(self.signal_refs.pop(sid, ()))
+        return counts
+
+    def delete_tenant(self, tenant_id: str) -> dict[str, int]:
+        sids = {
+            s.id for s in self.sessions.values()
+            if s.tenant_id == tenant_id
+        }
+        counts = self._drop_sessions(sids)
+        counts["utterances"] = sum(
+            1
+            for u in tuple(self.utterances)
+            if self.utterances[u].tenant_id == tenant_id
+            and self.utterances.pop(u) is not None
+        )
+        counts["reports"] = sum(
+            1
+            for r in tuple(self.reports)
+            if self.reports[r].tenant_id == tenant_id
+            and self.reports.pop(r) is not None
+        )
+        counts["devices"] = sum(
+            1
+            for d in tuple(self.devices)
+            if self.devices[d].tenant_id == tenant_id
+            and self.devices.pop(d) is not None
+        )
+        counts["wearers"] = sum(
+            1
+            for w in tuple(self.wearers)
+            if self.wearers[w].tenant_id == tenant_id
+            and self.wearers.pop(w) is not None
+        )
+        counts["calibration_rounds"] = sum(
+            1
+            for k in tuple(self.calibration_rounds)
+            if self.calibration_rounds[k][2] == tenant_id
+            and self.calibration_rounds.pop(k) is not None
+        )
+        counts["tenants"] = int(self.tenants.pop(tenant_id, None) is not None)
+        return {k: v for k, v in counts.items() if v}
+
+    def delete_wearer(self, wearer_id: str) -> dict[str, int]:
+        sids = {
+            s.id for s in self.sessions.values()
+            if s.wearer_id == wearer_id
+        }
+        counts = self._drop_sessions(sids)
+        for coll in (self.utterances, self.reports):
+            hits = [k for k, r in coll.items() if r.session_id in sids]
+            key = "utterances" if coll is self.utterances else "reports"
+            for k in hits:
+                coll.pop(k)
+            if hits:
+                counts[key] = len(hits)
+        rounds = [rk for rk in self.calibration_rounds if rk[0] == wearer_id]
+        for rk in rounds:
+            self.calibration_rounds.pop(rk)
+        if rounds:
+            counts["calibration_rounds"] = len(rounds)
+        counts["wearers"] = int(self.wearers.pop(wearer_id, None) is not None)
+        return {k: v for k, v in counts.items() if v}
+
+    def delete_inquiry(self, inquiry_id: str) -> bool:
+        return self.inquiries.pop(inquiry_id, None) is not None
 
     def load_state(self) -> StoredState:
         return StoredState(

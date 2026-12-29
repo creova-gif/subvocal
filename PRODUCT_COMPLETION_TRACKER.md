@@ -39,6 +39,8 @@ that partners recompute client-side.
 | Per-route scopes on tokens | deferred w/ trigger | Evaluated in ADR-018; add when a third duty exists |
 | ~~Migration locking~~ | resolved | `pg_advisory_lock` on apply + rollback |
 | ~~Inquiry notification hook~~ | resolved | `SUBVOCAL_INQUIRY_WEBHOOK` sink (ADR-018) |
+| ~~No offboard/erasure path~~ | resolved | `DELETE /v1/{tenants,wearers,inquiries}/{id}` + `GET /v1/export`; `tenant.offboarded`/`wearer.erased`/`inquiry.erased`/`tenant.exported` events on the chain |
+| ISO 27001 readiness | docs | `docs/compliance/` suite — GAP_ANALYSIS, SoA (93 controls: 28✅/39◐/8○/18N/A), ISMS_SCOPE, RISK_REGISTER, POLICIES (unsigned DRAFT), EVIDENCE_INDEX |
 | Deploy target | release | ⛔ No authorized host/credentials. `docs/DEPLOYMENT.md` is verified runbook; Dockerfile + CI repro image exist |
 | Monitoring sink | release | ⛔ Scrape surface ready — `GET /v1/metrics` (admin counters); no provisioned sink |
 | M3 field gate | product | ⛔ Requires real wearers + captures; harness is synthetic |
