@@ -67,6 +67,9 @@ Health check: `GET /healthz` → `{"ok":true,"audit_head":"…"}`
 
 One project, three services. `railway.toml` (repo root) targets the
 API via the root `Dockerfile`; the web tier uses `web/Dockerfile`.
+(Railway deprecated config-as-code in favour of `.railway/railway.ts`
+IaC — `railway.toml` still applies on this CLI, or the same settings
+can be configured per-service in the dashboard.)
 
 | Service | Source | Env |
 | --- | --- | --- |
