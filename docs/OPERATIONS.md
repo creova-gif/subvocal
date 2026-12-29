@@ -17,7 +17,8 @@ Day-2 runbook. Provisioning and rollback live in
 | --- | --- | --- |
 | Liveness | `GET /healthz` | `{"ok": true, "audit_head": "<digest>"}` — head non-empty means chain hydrated cleanly |
 | Integrity | `GET /v1/audit` | `verified: true` per tenant — `false` is page-worthy, not a soft error |
-| Partner funnel | `GET /v1/inquiries` (admin) | new rows = inbound — poll; no notification hook yet (I-4) |
+| Partner funnel | `GET /v1/inquiries` (admin) or `SUBVOCAL_INQUIRY_WEBHOOK` sink | webhook fires per inquiry; poll is the fallback |
+| Counters | `GET /v1/metrics` (admin) | `requests.*`, `responses.*xx`, `inquiries.received`, `sessions.opened`, `sessions.decoded`, `auth.revocations` — scrape target for the sink; in-process, resets on restart |
 | Logs | stderr on both processes | ship to the platform sink (blocked: no sink provisioned) |
 
 ## Token lifecycle

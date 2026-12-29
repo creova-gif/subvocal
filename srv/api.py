@@ -95,6 +95,11 @@ def _post_json(url: str, doc: dict[str, Any]) -> None:
         print(f"inquiry webhook failed: {e}", file=sys.stderr)
 
 
+def _bump(app: "_App", name: str) -> None:
+    """Counter bump — always called with app.lock held."""
+    app.metrics[name] = app.metrics.get(name, 0) + 1
+
+
 class _App:
     """Holds engine + store; each handler runs under a lock."""
 
@@ -130,6 +135,10 @@ class _App:
         self.inquiry_webhook = inquiry_webhook or os.environ.get(
             "SUBVOCAL_INQUIRY_WEBHOOK"
         )
+        # in-process counters for GET /v1/metrics (ops surface — a
+        # monitoring sink scrapes this; no external deps)
+        self.metrics: dict[str, int] = {}
+        self.started_at = time.time()
 
     # -- operations (called under self.lock) ----------------------------
 
@@ -835,11 +844,18 @@ def _routes(
     if method == "POST" and path == "/v1/inquiries":
         assert body is not None
         q = app.submit_inquiry(body, actor="public:web", source=source)
+        _bump(app, "inquiries.received")
         return 201, {"id": q.id, "at": q.created_at}
     if method == "GET" and path == "/v1/inquiries":
         _admin_only(caller)
         return 200, {
             "inquiries": [to_dict(q) for q in app.store.list_inquiries()]
+        }
+    if method == "GET" and path == "/v1/metrics":
+        _admin_only(caller)
+        return 200, {
+            "uptime_s": round(time.time() - app.started_at, 3),
+            "counters": dict(sorted(app.metrics.items())),
         }
     if method == "GET" and path == "/v1/auth/revocations":
         _admin_only(caller)
@@ -858,6 +874,7 @@ def _routes(
     if method == "POST" and path == "/v1/auth/revocations":
         assert body is not None
         _admin_only(caller)
+        _bump(app, "auth.revocations")
         return 201, app.revoke_caller_token(body, actor)
     if method == "POST" and path.endswith("/share") and path.startswith(
         "/v1/reports/"
@@ -911,6 +928,7 @@ def _routes(
     if method == "POST" and path == "/v1/sessions":
         assert body is not None
         _scoped(caller, str(body.get("tenant_id", "")))
+        _bump(app, "sessions.opened")
         return 201, to_dict(app.open_session(body, actor))
     if method == "POST" and path.endswith("/close") \
             and path.startswith("/v1/sessions/"):
@@ -927,6 +945,7 @@ def _routes(
         s = app.engine.sessions.get(sid)
         if s is not None:
             _resource_scoped(caller, s.tenant_id)
+        _bump(app, "sessions.decoded")
         return 201, to_dict(app.decode(sid, body, actor))
     if method == "POST" and path == "/v1/packs/install":
         assert body is not None
@@ -950,6 +969,10 @@ def make_handler(app: _App):
 
         def _reply(self, status: int, payload: dict[str, Any]) -> None:
             data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            with app.lock:
+                _bump(app, "requests.total")
+                _bump(app, f"requests.{self.command.lower()}")
+                _bump(app, f"responses.{status // 100}xx")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))

@@ -1,0 +1,564 @@
+openapi: 3.1.0
+info:
+  title: Subvocal API
+  version: "0.1.0"
+  description: >-
+    Silent-speech decode engine — capture sessions, decode reports,
+    partner-verifiable audit, commercial surface. Auth is opt-in
+    (SUBVOCAL_API_AUTH=required); when on, all non-public routes take
+    `Authorization: Bearer <caller-token>` minted via
+    `python -m srv.mint_caller`. License-gated routes accept
+    `X-License: <license-token>` or a body `license` field.
+  license:
+    name: Proprietary
+servers:
+  - url: http://localhost:8321
+    description: Local dev (memory store)
+tags:
+  - name: ops
+  - name: org
+  - name: capture
+  - name: decode
+  - name: audit
+  - name: commercial
+  - name: auth
+paths:
+  /healthz:
+    get:
+      tags: [ops]
+      summary: Liveness + audit head
+      security: []
+      responses:
+        "200":
+          description: Service is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  audit_head: {type: string, nullable: true}
+  /v1/metrics:
+    get:
+      tags: [ops]
+      summary: In-process counters for a monitoring sink
+      description: >-
+        Admin-only. Uptime plus request/method/status-class counters
+        and domain counters (inquiries.received, sessions.opened,
+        sessions.decoded, auth.revocations). In-process: restart resets.
+      responses:
+        "200":
+          description: Counter snapshot.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  uptime_s: {type: number}
+                  counters:
+                    type: object
+                    additionalProperties: {type: integer}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /v1/tenants:
+    post:
+      tags: [org]
+      summary: Provision a tenant (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordEnvelope"}
+      responses:
+        "201": {description: Tenant record., content: {application/json: {schema: {type: object}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {description: Tenant exists with different content.}
+    get:
+      tags: [org]
+      summary: List tenants (admin)
+      responses:
+        "200":
+          description: Tenant list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenants: {type: array, items: {type: object}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /v1/wearers:
+    post:
+      tags: [org]
+      summary: Provision a wearer (tenant-scoped)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordEnvelope"}
+      responses:
+        "201": {description: Wearer record., content: {application/json: {schema: {type: object}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: Unknown tenant.}
+        "409": {description: Wearer exists with different content.}
+    get:
+      tags: [org]
+      summary: List wearers (caller-scoped)
+      parameters:
+        - {name: tenant, in: query, schema: {type: string}, description: "Admin filter; operators are pinned to their tenant."}
+      responses:
+        "200":
+          description: Wearer list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  wearers: {type: array, items: {type: object}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /v1/devices:
+    post:
+      tags: [capture]
+      summary: Enroll a device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordEnvelope"}
+      responses:
+        "201": {description: Device record., content: {application/json: {schema: {type: object}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: Unknown tenant.}
+    get:
+      tags: [capture]
+      summary: List devices (tenant-filtered)
+      responses:
+        "200":
+          description: Device list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices: {type: array, items: {type: object}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /v1/lexicons:
+    post:
+      tags: [decode]
+      summary: Write a command lexicon version (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RecordEnvelope"}
+      responses:
+        "201": {description: Lexicon record., content: {application/json: {schema: {type: object}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    get:
+      tags: [decode]
+      summary: List lexicons (platform assets — all callers)
+      responses:
+        "200":
+          description: Lexicon list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lexicons: {type: array, items: {type: object}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /v1/sessions:
+    post:
+      tags: [capture]
+      summary: Open a capture session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenant_id, device_id, wearer_id, lexicon_id, opened_at]
+              properties:
+                tenant_id: {type: string}
+                device_id: {type: string}
+                wearer_id: {type: string}
+                lexicon_id: {type: string}
+                opened_at: {type: string, format: date-time}
+      responses:
+        "201": {description: Session record., content: {application/json: {schema: {type: object}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: Unknown tenant/wearer/device/lexicon.}
+    get:
+      tags: [capture]
+      summary: List sessions (tenant-filtered)
+      responses:
+        "200":
+          description: Session list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessions: {type: array, items: {type: object}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /v1/sessions/{id}:
+    get:
+      tags: [capture]
+      summary: Session detail (resource-scoped — cross-tenant is 404)
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: Session record., content: {application/json: {schema: {type: object}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {description: Unknown or foreign-tenant session.}
+  /v1/sessions/{id}/close:
+    post:
+      tags: [capture]
+      summary: Close session, attach signal refs
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [closed_at, signal_refs]
+              properties:
+                closed_at: {type: string, format: date-time}
+                signal_refs:
+                  type: array
+                  items:
+                    type: object
+                    required: [ordinal, sha256, window_start_ms, window_end_ms]
+                    properties:
+                      ordinal: {type: integer}
+                      sha256: {type: string}
+                      window_start_ms: {type: integer}
+                      window_end_ms: {type: integer}
+      responses:
+        "200": {description: Closed session., content: {application/json: {schema: {type: object}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {description: Unknown or foreign-tenant session.}
+        "409": {description: Session already closed.}
+  /v1/sessions/{id}/decode:
+    post:
+      tags: [decode]
+      summary: Decode a closed session
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decoder_profile, model_version, result_tag, started_at]
+              properties:
+                decoder_profile: {type: string}
+                model_version: {type: string}
+                result_tag: {type: string, enum: [synthetic, laboratory, pilot, production]}
+                started_at: {type: string, format: date-time}
+                finished_at: {type: string, format: date-time}
+      responses:
+        "201": {description: DecodeReport., content: {application/json: {schema: {type: object}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {description: Unknown or foreign-tenant session.}
+        "409": {description: Session not closed or already decoded.}
+  /v1/reports:
+    get:
+      tags: [decode]
+      summary: List reports (tenant-filtered)
+      responses:
+        "200":
+          description: Report list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reports: {type: array, items: {type: object}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /v1/reports/{id}:
+    get:
+      tags: [decode]
+      summary: Report detail (resource-scoped)
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: DecodeReport., content: {application/json: {schema: {type: object}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {description: Unknown or foreign-tenant report.}
+  /v1/reports/{id}/share:
+    post:
+      tags: [decode]
+      summary: Mint a share token (license-gated)
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                license: {type: string, description: "May also come from X-License header."}
+                now: {type: string, format: date-time}
+      responses:
+        "201":
+          description: Share token.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: License missing/invalid or feature not entitled.}
+        "404": {description: Unknown or foreign-tenant report.}
+  /v1/share/{token}:
+    get:
+      tags: [commercial]
+      summary: Public proof-of-decode (redacted)
+      security: []
+      parameters:
+        - {name: token, in: path, required: true, schema: {type: string}}
+      responses:
+        "200": {description: ProofOfDecode doc — metrics, decoder profile, model version, result tag, audit attestation anchor. No tenant/wearer/transcript internals., content: {application/json: {schema: {type: object}}}}
+        "403": {description: Invalid or expired share token.}
+  /v1/audit:
+    get:
+      tags: [audit]
+      summary: Partner-verifiable audit view
+      parameters:
+        - {name: tenant, in: query, schema: {type: string}, description: "Admin filter; operators pinned to own tenant."}
+      responses:
+        "200":
+          description: AuditVerify doc — caller-tenant events verbatim (digests + prev links), genesis, chain length, head, server `verified` verdict.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events: {type: array, items: {type: object}}
+                  verified: {type: boolean}
+                  head: {type: string, nullable: true}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /v1/inquiries:
+    post:
+      tags: [commercial]
+      summary: Partner inquiry intake (public, rate-limited 8/600s per source IP)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, interest]
+              properties:
+                name: {type: string}
+                organization: {type: string}
+                email: {type: string, format: email}
+                interest: {type: string}
+                message: {type: string}
+      responses:
+        "201":
+          description: Accepted; fires SUBVOCAL_INQUIRY_WEBHOOK if configured.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string}
+                  at: {type: string, format: date-time}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "429": {description: Rate limit exceeded.}
+    get:
+      tags: [commercial]
+      summary: List inquiries (admin)
+      responses:
+        "200":
+          description: Inquiry list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inquiries: {type: array, items: {type: object}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /v1/auth/revocations:
+    post:
+      tags: [auth]
+      summary: Revoke a caller token by digest (admin, idempotent)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string, description: "Full token — signature-verified; only its sha256 digest is stored."}
+                reason: {type: string}
+                at: {type: string, format: date-time}
+      responses:
+        "201":
+          description: Revocation recorded (digests only at rest).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token_sha256: {type: string}
+                  actor: {type: string}
+                  revoked_at: {type: string}
+        "400": {description: Token missing or signature-invalid.}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    get:
+      tags: [auth]
+      summary: List revocations — digests + actors only
+      responses:
+        "200":
+          description: Revocation list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revocations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        token_sha256: {type: string}
+                        actor: {type: string}
+                        revoked_at: {type: string}
+                        revoked_by: {type: string}
+                        reason: {type: string, nullable: true}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /v1/calibration:
+    get:
+      tags: [decode]
+      summary: Calibration report (license-gated)
+      parameters:
+        - {name: wearer, in: query, required: true, schema: {type: string}}
+        - {name: tag, in: query, required: true, schema: {type: string, enum: [synthetic, laboratory, pilot, production]}}
+        - {name: now, in: query, schema: {type: string, format: date-time}}
+      responses:
+        "200": {description: CalibrationReport — rounds, accuracy_gain, confidence_drift., content: {application/json: {schema: {type: object}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: License missing/invalid or feature not entitled.}
+        "404": {description: Foreign-tenant wearer.}
+  /v1/calibration/rounds:
+    post:
+      tags: [decode]
+      summary: Record a labeled calibration round (license-gated)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [session_id, ordinal, hypotheses, expected]
+              properties:
+                session_id: {type: string}
+                ordinal: {type: integer}
+                hypotheses:
+                  type: array
+                  items:
+                    type: object
+                    required: [window_start_ms, window_end_ms, transcript, confidence]
+                    properties:
+                      window_start_ms: {type: integer}
+                      window_end_ms: {type: integer}
+                      transcript: {type: string}
+                      confidence: {type: number}
+                expected:
+                  type: array
+                  items: {type: string, nullable: true}
+                license: {type: string}
+                recorded_at: {type: string, format: date-time}
+      responses:
+        "201": {description: Round recorded., content: {application/json: {schema: {type: object}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: License missing/invalid or feature not entitled.}
+        "404": {description: Unknown or foreign-tenant session.}
+  /v1/packs/install:
+    post:
+      tags: [decode]
+      summary: Install a language pack (admin + license)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                pack: {type: object}
+                license: {type: string}
+      responses:
+        "201": {description: Pack installed., content: {application/json: {schema: {type: object}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: License missing/invalid or feature not entitled.}
+components:
+  securitySchemes:
+    callerToken:
+      type: http
+      scheme: bearer
+      description: "HMAC caller token — `python -m srv.mint_caller`. Opt-in via SUBVOCAL_API_AUTH=required."
+    licenseToken:
+      type: apiKey
+      in: header
+      name: X-License
+      description: "Offline license token — `python -m srv.mint_license`."
+  schemas:
+    RecordEnvelope:
+      type: object
+      required: [record, at]
+      properties:
+        record:
+          type: object
+          description: "Typed record doc — see src/schemas.py / docs/API_REFERENCE.md for per-kind fields."
+        at: {type: string, format: date-time}
+    Error:
+      type: object
+      properties:
+        error: {type: string}
+  responses:
+    BadRequest:
+      description: Malformed request.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Unauthorized:
+      description: Missing/invalid/revoked bearer token.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Forbidden:
+      description: Insufficient scope or license.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+security:
+  - callerToken: []

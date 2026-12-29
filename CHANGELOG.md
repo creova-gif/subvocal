@@ -2,6 +2,12 @@
 
 All notable changes to `subvocal` are documented in this file.
 
+## [Unreleased]
+### Added
+- Ops observability: `GET /v1/metrics` (admin) — uptime + request/method/status-class counters and domain counters (`inquiries.received`, `sessions.opened`, `sessions.decoded`, `auth.revocations`); in-process, scrape target for a monitoring sink. `tests/test_metrics.py` (3 tests).
+- `docs/openapi.yaml` — OpenAPI 3.1 spec of the full route table (integration readiness).
+- `.github/dependabot.yml` — weekly pip/npm/github-actions update PRs.
+
 ## [0.1.0] - 2026-12-28
 First packaged release — engine, persistence, auth, commercial surface, web console, docs set and governance all live behind the moat register (M3 earned gates only).
 

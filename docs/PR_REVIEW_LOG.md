@@ -27,3 +27,4 @@ Solo-maintainer repo, private. Approvals are convention, not
 enforced branch protection — flagged to owner as external decision
 (tracker §5). Self-review follows the checklist; nothing merges
 without the checklist passing.
+| #6 | `feat/cycle5-openapi-obs` | `GET /v1/metrics` admin counters (monitoring-sink surface), `docs/openapi.yaml` OpenAPI 3.1 spec, dependabot config, branch-protection blocker recorded | 203 tests, ruff, mypy — local green; Actions billing-blocked | self-checklist | open | awaiting review |
