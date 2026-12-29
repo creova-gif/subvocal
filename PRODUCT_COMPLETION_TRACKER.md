@@ -40,7 +40,7 @@ that partners recompute client-side.
 | ~~Migration locking~~ | resolved | `pg_advisory_lock` on apply + rollback |
 | ~~Inquiry notification hook~~ | resolved | `SUBVOCAL_INQUIRY_WEBHOOK` sink (ADR-018) |
 | Deploy target | release | ⛔ No authorized host/credentials. `docs/DEPLOYMENT.md` is verified runbook; Dockerfile + CI repro image exist |
-| Monitoring sink | release | ⛔ Hooks documented (`/healthz`, `/v1/audit` verified flag); no provisioned sink |
+| Monitoring sink | release | ⛔ Scrape surface ready — `GET /v1/metrics` (admin counters); no provisioned sink |
 | M3 field gate | product | ⛔ Requires real wearers + captures; harness is synthetic |
 
 ## 2. Release-readiness gates (§15)
@@ -95,6 +95,7 @@ that partners recompute client-side.
 
 1. Deploy target + credentials (any host; container is ready).
 2. Monitoring/log sink selection.
-3. Branch protection on `main` (solo repo — enable required
-   reviews/status checks in repo settings if desired).
+3. Branch protection on `main` — blocked by plan tier: private repo
+   branch protection needs GitHub Pro (API returned 403
+   "Upgrade to GitHub Pro or make this repository public").
 4. Public demo URL for early-traction evaluation.
