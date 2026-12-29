@@ -1,9 +1,7 @@
 # Subvocal — Ultra-Low-Power Silent-Speech EMG Wearable Interface
 
 **Slug:** `subvocal`  
-**Cluster:** Hardware, Factory & Embodied Physical AI  
-**a16z Big Ideas 2027:** #18 (New ways to read brain signals), #46 (Voice makes a comeback)  
-**YC / Program Fit:** AI for the Air-Gapped Economy  
+**Cluster:** Hardware, Factory & Embodied Physical AI   
 **License Model:** `open-core`
 
 ## Primary Wedge
