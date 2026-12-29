@@ -63,6 +63,26 @@ PORT=3000 SUBVOCAL_API_URL=http://localhost:8321 \
 Health check: `GET /healthz` → `{"ok":true,"audit_head":"…"}`
 (unauthenticated — the head doubles as a liveness + chain signal).
 
+## Railway (reference deploy)
+
+One project, three services. `railway.toml` (repo root) targets the
+API via the root `Dockerfile`; the web tier uses `web/Dockerfile`.
+
+| Service | Source | Env |
+| --- | --- | --- |
+| Postgres | Railway Postgres plugin | provides `DATABASE_URL` |
+| `api` | root `Dockerfile` (`runtime` stage) | `SUBVOCAL_DSN=${{Postgres.DATABASE_URL}}`, `SUBVOCAL_API_SECRET`, `SUBVOCAL_API_AUTH=required`, `PORT` (injected); optional `SUBVOCAL_INQUIRY_WEBHOOK` |
+| `web` | `web/Dockerfile`, service root `web/` | `SUBVOCAL_API_URL=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:${{api.PORT}}` (private networking), `SUBVOCAL_API_TOKEN` (operator caller token), `SUBVOCAL_DEMO_LICENSE` (minted license), `PORT` (injected) |
+
+- Migrations run at API boot via `--init-db` in the runtime `CMD` —
+  idempotent and advisory-locked, so racing replicas serialize.
+- API stays internal (private network); only `web` gets a public
+  domain. `SUBVOCAL_API_AUTH=required` + BFF token injection means no
+  bearer material reaches browsers.
+- Mint `SUBVOCAL_API_TOKEN` (operator, tenant = demo tenant) and
+  `SUBVOCAL_DEMO_LICENSE` with `srv.mint_caller` / `srv.mint_license`
+  from §Provision, then set them as web service vars.
+
 ## Verify post-deploy
 
 ```bash

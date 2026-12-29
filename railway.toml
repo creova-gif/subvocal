@@ -1,0 +1,11 @@
+# Railway service config — API service (repo root as service root).
+# The web service lives in web/ with its own Dockerfile.
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/healthz"
+healthcheckTimeout = 60
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3
