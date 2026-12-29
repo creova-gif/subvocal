@@ -18,6 +18,7 @@ models, per-user calibration — belongs to the eval/ee layer (Day 3+).
 """
 import dataclasses
 import hashlib
+import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -399,7 +400,7 @@ class Engine:
                 DecoderMetric(
                     name="mean_confidence",
                     value=(
-                        sum(u.confidence for u in utterances) / total
+                        math.fsum(u.confidence for u in utterances) / total
                         if total
                         else 0.0
                     ),

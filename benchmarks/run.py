@@ -9,6 +9,7 @@ or wearer data.
 Usage: ``python -m benchmarks.run`` regenerates ``benchmarks/report.json``.
 """
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -85,7 +86,9 @@ def run_benchmark() -> dict[str, Any]:
     names = [m.name for m in report.metrics]
     aggregates = {
         n: round(
-            sum(c["metrics"][n]["value"] for c in case_docs) / len(case_docs), 6
+            math.fsum(c["metrics"][n]["value"] for c in case_docs)
+            / len(case_docs),
+            6,
         )
         for n in names
     }

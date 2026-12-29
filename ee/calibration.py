@@ -11,6 +11,7 @@ Deterministic, evidence-preserving, and gated on
 ``Feature.CALIBRATED_PROFILES``. Inputs carry a ``result_tag`` so pilot
 and production calibrations never masquerade as synthetic.
 """
+import math
 from dataclasses import dataclass
 
 from ee.license import Feature, License, require_feature
@@ -64,7 +65,7 @@ class CalibrationReport:
 
 
 def _mean(values: list[float]) -> float:
-    return sum(values) / len(values) if values else 0.0
+    return math.fsum(values) / len(values) if values else 0.0
 
 
 def calibrate(
