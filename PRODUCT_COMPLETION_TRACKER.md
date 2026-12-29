@@ -41,6 +41,10 @@ that partners recompute client-side.
 | ~~Inquiry notification hook~~ | resolved | `SUBVOCAL_INQUIRY_WEBHOOK` sink (ADR-018) |
 | ~~No offboard/erasure path~~ | resolved | `DELETE /v1/{tenants,wearers,inquiries}/{id}` + `GET /v1/export`; `tenant.offboarded`/`wearer.erased`/`inquiry.erased`/`tenant.exported` events on the chain |
 | ISO 27001 readiness | docs | `docs/compliance/` suite — GAP_ANALYSIS, SoA (93 controls: 28✅/39◐/8○/18N/A), ISMS_SCOPE, RISK_REGISTER, POLICIES (unsigned DRAFT), EVIDENCE_INDEX |
+| ~~GH Actions billing~~ | resolved | Public repo → Actions minutes free; CI green on PR #19 |
+| ~~Branch protection~~ | resolved | `main`: PRs required (0 approvals, solo), `test`+`web` checks required, linear history, squash-only, no force-push |
+| ~~No offboard/erasure path~~ | resolved | shipped in ISO pass (PR #18) |
+| Repo visibility | done | **Public** since this pass — README rebuilt as landing page, CODE_OF_CONDUCT added (community health ~100%) |
 | Deploy target | release | ⛔ No authorized host/credentials. `docs/DEPLOYMENT.md` is verified runbook; Dockerfile + CI repro image exist |
 | Monitoring sink | release | ⛔ Scrape surface ready — `GET /v1/metrics` (admin counters); no provisioned sink |
 | M3 field gate | product | ⛔ Requires real wearers + captures; harness is synthetic |
@@ -63,7 +67,7 @@ that partners recompute client-side.
 | Performance | ✅ | first-load JS 103–107 kB measured (budget: <200 kB); baseline decode sub-second |
 | Accessibility | ✅ | manual audit: landmarks, labels on all controls, focus-visible, reduced-motion, live regions — fixes shipped this cycle |
 | Repository | ✅ | README/CONTRIBUTING/SECURITY/CHANGELOG/docs/ |
-| GitHub | 🟡 | PR template + CI; solo repo → approvals are convention, not enforced |
+| GitHub | ✅ | public repo; branch protection on `main` (PRs + `test`/`web` checks required, linear history); CI green |
 | Deployment | ⛔ | verified runbook + container; no authorized target |
 | Early traction | 🟡 | `/pilot` + `/v1/inquiries` intake live; no demo env on a public URL |
 
@@ -97,7 +101,9 @@ that partners recompute client-side.
 
 1. Deploy target + credentials (any host; container is ready).
 2. Monitoring/log sink selection.
-3. Branch protection on `main` — blocked by plan tier: private repo
-   branch protection needs GitHub Pro (API returned 403
-   "Upgrade to GitHub Pro or make this repository public").
+3. ~~Branch protection on `main`~~ — **resolved**: repo went public
+   this pass; protection live (PRs required, `test`+`web` checks,
+   linear history, squash-only). ~~Actions billing~~ also resolved —
+   public repos get free minutes; first green CI run caught and fixed
+   a real cross-version float bug (`sum()` → `math.fsum`).
 4. Public demo URL for early-traction evaluation.
