@@ -19,7 +19,7 @@ speech-impaired users (ALS, stroke, laryngectomy).
 ```bash
 pip install -e ".[dev]"          # engine + API + tests
 python -m pytest tests -q        # 211 tests, all green
-python -m srv.run --port 8321    # in-memory API; run_pg for Postgres
+python -m srv.api --port 8321    # in-memory API; run_pg for Postgres
 ```
 
 Web console + marketing site: `cd web && npm install && npm run dev`.
