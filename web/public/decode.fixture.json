@@ -4,19 +4,19 @@
     {
       "window_start_ms": 0,
       "window_end_ms": 640,
-      "transcript": "acknowledge",
+      "transcript": "status report",
       "confidence": 0.93
     },
     {
       "window_start_ms": 800,
       "window_end_ms": 1440,
-      "transcript": "what is the status",
+      "transcript": "acknowledge alert",
       "confidence": 0.87
     },
     {
       "window_start_ms": 1600,
       "window_end_ms": 2240,
-      "transcript": "call for help",
+      "transcript": "emergency",
       "confidence": 0.71
     }
   ]

@@ -28,9 +28,18 @@ const ROUTES: [string, string, string][] = [
   ["POST", "/v1/sessions/{id}/decode", "run the decode"],
   ["GET", "/v1/reports", "report list — scoped"],
   ["GET", "/v1/reports/{id}", "report — scoped"],
-  ["POST", "/v1/reports/{id}/share", "mint a proof token"],
+  ["POST", "/v1/reports/{id}/share", "mint a proof token — license-gated"],
   ["GET", "/v1/share/{token}", "redacted proof — public"],
-  ["GET", "/v1/calibration?wearer&tag", "calibration report — scoped"],
+  ["GET", "/v1/calibration?wearer&tag", "calibration report — license-gated"],
+  ["POST", "/v1/calibration/rounds", "append a calibration round"],
+  ["POST", "/v1/packs/install", "install language pack — license-gated"],
+  ["GET", "/v1/export?tenant=", "tenant data export — admin"],
+  ["GET", "/v1/metrics", "operational counters — admin"],
+  ["POST", "/v1/auth/revocations", "revoke a caller token — admin"],
+  ["GET", "/v1/auth/revocations", "revocation list — admin"],
+  ["DELETE", "/v1/tenants/{id}", "offboard tenant — admin, cascades"],
+  ["DELETE", "/v1/wearers/{id}", "erase wearer (PII) — admin"],
+  ["DELETE", "/v1/inquiries/{id}", "erase inquiry (PII) — admin"],
   ["GET", "/v1/audit?tenant=", "verifiable audit slice — scoped"],
 ];
 
@@ -52,6 +61,7 @@ const ADRS: [string, string][] = [
   ["015", "down migrations and expand-contract"],
   ["016", "partner-verifiable audit"],
   ["017", "public surface: site, docs, inquiry intake"],
+  ["018", "token revocations and inquiry webhooks"],
 ];
 
 export default function Docs() {
@@ -72,11 +82,12 @@ export default function Docs() {
             <code>{`# postgres (schema, seed, auth)
 python -m srv.migrate --dsn $SUBVOCAL_DSN
 python -m srv.run_pg --dsn $SUBVOCAL_DSN \\
-  --init-db --seed --port 8321 --auth
+  --init-db --seed --port 8321 --require-auth
 
-# caller tokens (operator is tenant-bound)
+# caller tokens (operator is tenant-bound; both times required)
 python -m srv.mint_caller --actor ops:demo \\
   --role operator --tenant demo-tenant \\
+  --issued-at $(date -u +%FT%TZ) \\
   --expires-at 2030-01-01T00:00:00Z \\
   --secret $SUBVOCAL_API_SECRET
 
@@ -92,18 +103,24 @@ SUBVOCAL_API_TOKEN=<token> npm run dev`}</code>
             share token and hand the proof page to a partner.
           </p>
           <pre>
-            <code>{`curl -X POST $API/v1/sessions \\
-  -H "Authorization: Bearer $TOKEN" \\
-  -d '{"record": {…}, "at": "<iso8601>"}'
+            <code>{`curl -X POST $API/v1/sessions -H "Authorization: Bearer $TOKEN" \\
+  -d '{"tenant_id": "…", "device_id": "…", "wearer_id": "…",
+       "environment": "field_ops", "channels": […],
+       "started_at": "<iso8601>"}'
 
 curl -X POST $API/v1/sessions/$SID/close -H "Authorization: Bearer $TOKEN" \\
-  -d '{"signal_refs": […], "at": "<iso8601>"}'
+  -d '{"signal_refs": [{"window": {"start_ms": 0, "end_ms": 640},
+       "signal_hash": "<64 hex>", "channel_count": 4}],
+       "ended_at": "<iso8601>"}'
 
 curl -X POST $API/v1/sessions/$SID/decode -H "Authorization: Bearer $TOKEN" \\
-  -d '{"decoder_profile": "baseline_en_commands", …}'
+  -d '{"decoder_profile": "baseline_en_commands", "model_version": "…",
+       "lexicon_id": "…", "hypotheses": [{"window_start_ms": 0,
+       "window_end_ms": 640, "transcript": "…", "confidence": 0.9}],
+       "created_at": "<iso8601>"}'
 
 curl -X POST $API/v1/reports/$RID/share -H "Authorization: Bearer $TOKEN" \\
-  -d '{"license": "<license-token>"}'`}</code>
+  -H "X-License: $LICENSE" -d '{}'`}</code>
           </pre>
 
           <h2>Refusal posture</h2>
@@ -136,7 +153,7 @@ curl -X POST $API/v1/reports/$RID/share -H "Authorization: Bearer $TOKEN" \\
 
           <h2>Decision record</h2>
           <p>
-            Seventeen ADRs in <code>docs/adr/</code> carry the reasoning —
+            Eighteen ADRs in <code>docs/adr/</code> carry the reasoning —
             every architectural commitment in this product is one of these:
           </p>
           <table>
