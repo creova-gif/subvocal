@@ -10,7 +10,8 @@ and the **web** tier (Next.js — marketing site, field console at
 | --- | --- | --- | --- |
 | `SUBVOCAL_DSN` | api | yes (PG) | Postgres DSN; `--dsn` flag is the equivalent |
 | `SUBVOCAL_API_SECRET` | api | for tokens | HMAC secret: license, caller, and share tokens. Deny-by-default where a route needs it |
-| `SUBVOCAL_API_AUTH` | api | in prod | `required` = every non-public route needs `Authorization: Bearer` (same as `--require-auth`). Public: `GET /healthz`, `GET /v1/share/{token}`, `POST /v1/inquiries` |
+| `SUBVOCAL_API_AUTH` | api | any non-loopback bind | `required` = every non-public route needs `Authorization: Bearer` (same as `--require-auth`). Public: `GET /healthz`, `GET /v1/share/{token}`, `POST /v1/inquiries` |
+| `SUBVOCAL_ALLOW_OPEN` | api | escape hatch | `1` = permit a non-loopback bind (`0.0.0.0`/`::`/empty) with auth off — same as `--allow-open`. Without auth or this flag, an exposed bind exits before serving |
 | `SUBVOCAL_API_URL` | web | yes in prod | API base URL the BFF proxies call (default `http://localhost:8321`) |
 | `SUBVOCAL_API_TOKEN` | web | with auth | Caller token the proxies inject server-side — never ships to browsers. Mint an `operator` token for the console's tenant |
 | `SUBVOCAL_DEMO_LICENSE` | web | for proof mint | License enabling `POST /api/share` → `POST /v1/reports/{id}/share` |
@@ -20,6 +21,13 @@ and the **web** tier (Next.js — marketing site, field console at
 
 Secrets live only in the environment. Caller tokens are verified
 offline (HMAC over `kind="caller"` payloads) — nothing to sync.
+
+**Fail-closed bind guard:** both entrypoints refuse a non-loopback
+`--host` (`0.0.0.0`, `::`, empty) when auth is off, unless
+`--allow-open` / `SUBVOCAL_ALLOW_OPEN=1` is passed deliberately. The
+container CMD binds `0.0.0.0`, so a deployment without
+`SUBVOCAL_API_AUTH=required` exits at boot rather than serving an
+open route table.
 
 ## Provision
 
@@ -117,8 +125,20 @@ Then walk `docs/DEMO.md` end-to-end.
 
 ## Backup & portability
 
-- Postgres is the system of record — standard `pg_dump` schedule;
+- Postgres is the system of record — `pg_dump` on a schedule;
   `pg_dump -t audit_events` is the integrity-critical table.
+  Reference cadence: nightly full dump + WAL archiving for PITR.
+  On Railway, run it from a scheduled job / external cron container:
+
+  ```bash
+  # nightly, keep 30
+  pg_dump "$SUBVOCAL_DSN" | gzip > "subvocal-$(date -u +%F).dump.gz"
+  # integrity-critical slice, separately:
+  pg_dump "$SUBVOCAL_DSN" -t audit_events > "audit-$(date -u +%F).sql"
+  ```
+
+  Whatever the sink (object storage, off-site copy), test a restore
+  quarterly — an untested backup is a hope, not a control.
 - Any tenant can self-export canonically: `GET /v1/export` (operator
   pinned to own tenant; admin passes `?tenant=`) wraps
   `src/export.export_tenant` — `ExportBundle` of records + SHA-256
@@ -135,6 +155,11 @@ Then walk `docs/DEMO.md` end-to-end.
 
 - `GET /healthz` for liveness; `audit_head` non-empty implies the
   chain hydrated cleanly.
+- `GET /v1/metrics` (admin) — in-process counters: `requests.total`,
+  per-method, `responses.{2xx,4xx,5xx}`, `inquiries.received`,
+  `sessions.opened`, `sessions.decoded`, `auth.revocations`. Scrape
+  every 30–60s with an admin token; alert on `responses.5xx` deltas
+  and on `auth.revocations` > 0 (an unexpected revoke is a signal).
 - `GET /v1/audit` returns a `verified` flag — a `false` there is a
   page-worthy integrity signal, not a soft error.
 - `GET /v1/inquiries` (admin) is the partner funnel — poll it, or set

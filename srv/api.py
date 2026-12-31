@@ -1206,6 +1206,30 @@ def make_handler(app: _App):
     return Handler
 
 
+# Binds that expose the service beyond loopback. With auth off, every
+# route — provisioning, decode, audit, offboard — would be open to the
+# network, so the entrypoints refuse unless the operator opts in.
+_EXPOSED_BINDS = {"", "0.0.0.0", "::", "::0", "0:0:0:0:0:0:0:0"}
+
+
+def guard_bind_safety(
+    host: str, *, auth_required: bool, allow_open: bool
+) -> None:
+    """Fail closed on a non-loopback bind with auth disabled."""
+    if (
+        auth_required
+        or allow_open
+        or host.strip().lower() not in _EXPOSED_BINDS
+    ):
+        return
+    raise SystemExit(
+        f"refusing to bind {host!r} with auth disabled — the full route "
+        "table would be unauthenticated. Set SUBVOCAL_API_AUTH=required "
+        "(or --require-auth), or pass --allow-open / "
+        "SUBVOCAL_ALLOW_OPEN=1 to acknowledge an open deployment."
+    )
+
+
 def create_server(
     store: Store | None = None,
     host: str = "127.0.0.1",
@@ -1240,7 +1264,19 @@ def main() -> None:
         help="require Authorization: Bearer caller tokens "
         "(env: SUBVOCAL_API_AUTH=required)",
     )
+    parser.add_argument(
+        "--allow-open",
+        action="store_true",
+        default=os.environ.get("SUBVOCAL_ALLOW_OPEN") == "1",
+        help="permit a non-loopback bind with auth disabled "
+        "(env: SUBVOCAL_ALLOW_OPEN=1)",
+    )
     args = parser.parse_args()
+    guard_bind_safety(
+        args.host,
+        auth_required=args.require_auth,
+        allow_open=args.allow_open,
+    )
     httpd = create_server(
         host=args.host,
         port=args.port,

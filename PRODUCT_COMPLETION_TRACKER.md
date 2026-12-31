@@ -54,14 +54,14 @@ that partners recompute client-side.
 | Gate | Status | Evidence |
 | --- | --- | --- |
 | Product | ✅ | open/close/decode/share loop end-to-end on real API |
-| Architecture | ✅ | ADRs 001–017 + `docs/architecture/MOAT_ARCHITECTURE.md` + `docs/ARCHITECTURE.md` |
+| Architecture | ✅ | ADRs 001–018 + `docs/architecture/MOAT_ARCHITECTURE.md` + `docs/ARCHITECTURE.md` |
 | Backend | ✅ | engine + stdlib API + ee boundary; real business logic |
 | Database | ✅ | 13-table schema, paired migrations, hydration verified |
 | Frontend | ✅ | kit-fidelity pass `5c2aac8`; verified vs Paper artboards |
 | Brand | ✅ | Paper kit `01MAVHXB0JEDJ3QPSMP575JVFR` authoritative; tokens/fonts aligned |
 | Design system | ✅ | `DESIGN.md` + CSS tokens = implementation mirror of kit |
 | Paper Design | ✅ | 06a/04a/04d adopted; kit inspected page-by-page |
-| Marketing | ✅ | site live w/ honest claims (seeded-demo stats labeled) |
+| Marketing | ✅ | site live w/ honest claims — hero stats are verifiables (test count, hash chain, zero-audio), `/product` states decode is caller-supplied |
 | Security | ✅ | auth, tenant isolation, license gating; residual items above |
 | Quality | ✅ | all gates green |
 | Performance | ✅ | first-load JS 103–107 kB measured (budget: <200 kB); baseline decode sub-second |
@@ -77,14 +77,14 @@ that partners recompute client-side.
 | --- | --- | --- |
 | §2 tracker | this file | ✅ |
 | §3 docs set | `docs/ARCHITECTURE.md`, `SYSTEM_DESIGN.md`, `DATABASE_DESIGN.md`, `API_REFERENCE.md`, `docs/SECURITY.md`, `OPERATIONS.md` | ✅ |
-| §3 ADRs | `docs/adr/001–017` | ✅ |
+| §3 ADRs | `docs/adr/001–018` | ✅ |
 | §4.1 Impeccable | `.claude/skills/impeccable`, hooks on (`/.impeccable`), doctor clean of actionable findings | ✅ |
 | §4.2 Unslop | available in agent env; audit folded into kit-fidelity pass | ✅ |
 | §5 Paper kit | audited + reconciled `5c2aac8` | ✅ |
 | §7 fake/placeholder sweep | honest-copy pass done in kit reconciliation (demo stats labeled); staged-hypothesis card shows real fixture | ✅ |
 | §12 repo professionalization | `.env.example`, issue templates, PR template, CI | ✅ this PR |
 | §13 PR governance | this branch + PR + `docs/PR_REVIEW_LOG.md` | ✅ this PR |
-| §16 traction | `/pilot` intake → `partner_inquiries`; demo script `docs/DEMO.md` | 🟡 needs public URL |
+| §16 traction | `/pilot` intake → `partner_inquiries`; demo script `docs/DEMO.md`; partner kit `scripts/partner_kit.sh` + `docs/PARTNER_KIT.md`; readiness audit `docs/DESIGN_PARTNER_READINESS.md` (6/10) | 🟡 needs public URL |
 
 ## 4. Open issues register
 

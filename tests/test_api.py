@@ -8,7 +8,7 @@ import urllib.request
 from benchmarks.corpus import baseline_lexicon, factory_channels
 from ee.license import Tier, issue_license
 from src.schemas import to_dict
-from srv.api import create_server
+from srv.api import create_server, guard_bind_safety
 from srv.store import MemoryStore
 
 SECRET = "-".join(("api", "test", "secret"))  # noqa: FLY002
@@ -375,6 +375,33 @@ class TestRestartDurability(unittest.TestCase):
         finally:
             h2.shutdown()
             t2.join(timeout=2)
+
+
+class TestBindGuard(unittest.TestCase):
+    """Fail-closed: an open API may never bind beyond loopback."""
+
+    def test_exposed_bind_without_auth_refuses(self):
+        for host in ("0.0.0.0", "::", "", " 0.0.0.0 "):
+            with self.assertRaises(SystemExit, msg=host):
+                guard_bind_safety(
+                    host, auth_required=False, allow_open=False
+                )
+
+    def test_exposed_bind_with_auth_passes(self):
+        guard_bind_safety(
+            "0.0.0.0", auth_required=True, allow_open=False
+        )
+
+    def test_exposed_bind_with_allow_open_passes(self):
+        guard_bind_safety(
+            "0.0.0.0", auth_required=False, allow_open=True
+        )
+
+    def test_loopback_never_blocked(self):
+        for host in ("127.0.0.1", "localhost", "::1"):
+            guard_bind_safety(
+                host, auth_required=False, allow_open=False
+            )
 
 
 if __name__ == "__main__":
