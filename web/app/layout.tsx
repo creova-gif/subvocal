@@ -1,25 +1,28 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { Archivo, Caveat, Inter, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const display = Archivo({
-  subsets: ["latin"],
-  weight: ["600", "700", "800"],
+// Self-hosted variable fonts (latin subset, woff2 in app/fonts/) — no
+// build-time fetch, deterministic CI, no third-party request at runtime.
+const display = localFont({
+  src: "./fonts/archivo.woff2",
+  weight: "100 900",
   variable: "--font-display",
 });
-const ui = Inter({
-  subsets: ["latin"],
+const ui = localFont({
+  src: "./fonts/inter.woff2",
+  weight: "100 900",
   variable: "--font-ui",
 });
-const mono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "600"],
+const mono = localFont({
+  src: "./fonts/jetbrains.woff2",
+  weight: "100 800",
   variable: "--font-mono",
 });
-const hand = Caveat({
-  subsets: ["latin"],
-  weight: ["500"],
+const hand = localFont({
+  src: "./fonts/caveat.woff2",
+  weight: "400 700",
   variable: "--font-hand",
 });
 
