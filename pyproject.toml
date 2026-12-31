@@ -12,8 +12,8 @@ license = { text = "Apache-2.0" }
 authors = [{ name = "Justin Mafie" }]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.6", "mypy>=1.11", "psycopg[binary]>=3.2"]
-pg = ["psycopg[binary]>=3.2"]
+dev = ["pytest>=8.0", "ruff>=0.6", "mypy>=1.11", "psycopg[binary]>=3.3.11"]
+pg = ["psycopg[binary]>=3.3.11"]
 
 [tool.setuptools]
 packages = ["src", "benchmarks", "evals", "ee", "srv"]
