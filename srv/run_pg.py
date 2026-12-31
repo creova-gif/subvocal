@@ -9,7 +9,7 @@ import argparse
 import os
 from pathlib import Path
 
-from srv.api import create_server
+from srv.api import create_server, guard_bind_safety
 from srv.pgstore import connect
 
 _SEED = Path(__file__).resolve().parent.parent / "db" / "seed_demo.sql"
@@ -43,7 +43,19 @@ def main() -> None:
         help="require Authorization: Bearer caller tokens "
         "(env: SUBVOCAL_API_AUTH=required)",
     )
+    parser.add_argument(
+        "--allow-open",
+        action="store_true",
+        default=os.environ.get("SUBVOCAL_ALLOW_OPEN") == "1",
+        help="permit a non-loopback bind with auth disabled "
+        "(env: SUBVOCAL_ALLOW_OPEN=1)",
+    )
     args = parser.parse_args()
+    guard_bind_safety(
+        args.host,
+        auth_required=args.require_auth,
+        allow_open=args.allow_open,
+    )
     store = connect(args.dsn)
     if args.init_db:
         done = store.migrate()

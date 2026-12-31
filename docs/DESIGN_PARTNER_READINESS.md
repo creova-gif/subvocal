@@ -70,6 +70,15 @@ Two distinct partner motions, honestly separated:
 | **No monitoring sink / scheduled backups** | `/v1/metrics` ready, nothing scrapes; `pg_dump` documented, nothing scheduled | Medium — ops immaturity a partner would notice |
 | **No seed/demo path on API boot for partners** | `--seed` exists for `run_pg` but partner eval needs the whole mint-token→seed→console chain run by us | Medium |
 
+> **Update (follow-up PR):** the auth-defaults, SDK, monitoring-docs,
+> and seed-path rows are closed — the API now refuses an exposed bind
+> without auth (`--allow-open` to override), a typed Python client is
+> generated into `clients/python/`, the monitoring + backup runbook is
+> in `docs/DEPLOYMENT.md`, and `scripts/partner_kit.sh` automates the
+> whole provision→mint→quickstart chain. What remains open: no hosted
+> environment, no in-box decoder, no real captures, vendor-minted
+> credentials.
+
 ## What would prevent adoption (critical blockers, ordered)
 
 1. **Nothing is deployed.** A design partner evaluates what they can
@@ -102,15 +111,15 @@ Two distinct partner motions, honestly separated:
 
 ## Prioritized actions to become design-partner ready
 
-| # | Action | Unblocks | Effort |
-|---|---|---|---|
-| 1 | Deploy to Railway (or Render/Fly) with seeded demo tenant | Everything — no evaluation without a URL | Small (prep done; needs plan) |
-| 2 | Build the **partner kit**: seeded tenant + minted operator token + demo license + one-page `PARTNER_QUICKSTART.md` (API base, creds, 5-step loop, OpenAPI link) | Onboarding | Small |
-| 3 | Write the **honest pitch section** — provenance platform vs decode tech — into `/product` + partner emails | Partner expectation mismatch | Small |
-| 4 | Prod guardrail: refuse `--host 0.0.0.0` without auth unless `--allow-open` is explicit | Deployment footgun | Small |
-| 5 | Wire a monitoring sink to `GET /v1/metrics` + scheduled `pg_dump` | Ops credibility | Small–med |
-| 6 | Generate a Python client from `docs/openapi.yaml` (or hand-write a thin `subvocal-client`) | Integration friction | Medium |
-| 7 | One real EMG capture → signal_refs → decode → proof page, end to end | The actual product claim | Large (hardware) |
+| # | Action | Unblocks | Effort | Status |
+|---|---|---|---|---|
+| 1 | Deploy to Railway (or Render/Fly) with seeded demo tenant | Everything — no evaluation without a URL | Small (prep done; needs plan) | ⛔ blocked — Railway trial expired (account-side) |
+| 2 | Build the **partner kit**: seeded tenant + minted operator token + demo license + one-page `PARTNER_QUICKSTART.md` (API base, creds, 5-step loop, OpenAPI link) | Onboarding | Small | ✅ `scripts/partner_kit.sh` + `docs/PARTNER_KIT.md` |
+| 3 | Write the **honest pitch section** — provenance platform vs decode tech — into `/product` + partner emails | Partner expectation mismatch | Small | ✅ `/product` reframed; fabricated hero stats replaced with verifiables |
+| 4 | Prod guardrail: refuse `--host 0.0.0.0` without auth unless `--allow-open` is explicit | Deployment footgun | Small | ✅ `guard_bind_safety` + `--allow-open`/`SUBVOCAL_ALLOW_OPEN` on both entrypoints |
+| 5 | Wire a monitoring sink to `GET /v1/metrics` + scheduled `pg_dump` | Ops credibility | Small–med | ◐ runbook written (scrape cadence + dump schedule); the sink itself is provision-side |
+| 6 | Generate a Python client from `docs/openapi.yaml` (or hand-write a thin `subvocal-client`) | Integration friction | Medium | ✅ `clients/python/` — generated via openapi-python-client 0.30.0 |
+| 7 | One real EMG capture → signal_refs → decode → proof page, end to end | The actual product claim | Large (hardware) | ⛔ external — needs capture hardware |
 
 ## Bottom line
 

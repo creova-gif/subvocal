@@ -45,6 +45,8 @@ export (`GET /v1/export`) are first-class routes, not afterthoughts.
 - `docs/ARCHITECTURE.md` · `docs/API_REFERENCE.md` · `docs/openapi.yaml`
 - `docs/DEPLOYMENT.md` (runbook) · `docs/OPERATIONS.md` · `docs/DEMO.md`
 - `docs/THREAT_MODEL.md` · `docs/SECURITY.md` · `docs/compliance/`
+- `docs/PARTNER_KIT.md` · `scripts/partner_kit.sh` — concierge onboarding
+- `clients/python/` — generated typed client (from `docs/openapi.yaml`)
 - `docs/adr/` — 18 decision records · `PRODUCT_COMPLETION_TRACKER.md`
   (honest gate table)
 

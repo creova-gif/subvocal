@@ -87,3 +87,14 @@ existence oracle) · `409` state conflicts (e.g. closed session).
 (`tests/test_web_contract.py`) — the TS contract in `web/lib/`
 mirrors `src/schemas.py` so a schema change breaks tests, not
 deploys.
+
+## Clients
+
+A typed Python client is generated from `docs/openapi.yaml` into
+`clients/python/` (openapi-python-client; `httpx2` + `attrs`).
+Regenerate after spec changes:
+
+```bash
+uvx openapi-python-client generate \
+  --path docs/openapi.yaml --output-path clients/python --overwrite
+```

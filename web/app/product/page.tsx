@@ -24,12 +24,20 @@ export default function Product() {
 
           <h2>What it does</h2>
           <p>
-            Subvocal decodes silent speech intent from surface EMG — the
-            electrical signature of the muscles that form speech before it
-            becomes sound. A four-electrode patch at the jaw and throat
-            captures the signal; the service turns it into commands and
-            hypotheses for environments where speaking is impossible, unsafe,
-            or simply a bad idea.
+            Subvocal is the provenance platform for silent-speech decode.
+            Surface EMG — the electrical signature of the muscles that form
+            speech before it becomes sound — is the target modality: a patch
+            at the jaw and throat captures intent for environments where
+            speaking is impossible, unsafe, or simply a bad idea.
+          </p>
+          <p>
+            What ships today is the verifiable loop around decode: sessions,
+            signal-hash capture contracts, lexicon-scored reports, shareable
+            proofs, and a hash-chained audit. Decode consumes hypotheses
+            supplied by the client&apos;s own decoder — bring your model
+            output, the platform scores and attests it. The vendor EMG
+            decode pipeline is pilot-stage R&amp;D and is not part of the
+            shipped surface.
           </p>
           <p>
             The product is an instrument, not an assistant. It answers a
@@ -135,9 +143,10 @@ SUBVOCAL_API_TOKEN=<operator-token> npm run dev`}</code>
           </pre>
 
           <div className="callout">
-            Hardware ingest — the live EMG stream — is the pilot dependency.
-            Everything upstream of it (capture contract, decode, audit,
-            proof) is implemented and tested end to end.
+            Two things are pilot dependencies: live EMG ingest (the sensor
+            stream) and the vendor decode model itself. Everything around
+            them — the capture contract, hypothesis scoring, audit chain,
+            and proof surface — is implemented and tested end to end.
           </div>
 
           <p className="muted">

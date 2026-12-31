@@ -11,10 +11,10 @@ export const metadata: Metadata = {
 };
 
 const STATS = [
-  { num: "0.93", lbl: "median decode confidence, factory env" },
-  { num: "640ms", lbl: "window latency, electrode to intent" },
-  { num: "4", lbl: "dry-contact channels, zero prep" },
   { num: "0", lbl: "bytes of audio recorded, ever" },
+  { num: "4", lbl: "dry-contact channels, zero prep" },
+  { num: "211", lbl: "tests in CI — green" },
+  { num: "SHA-256", lbl: "hash-chained audit on every write" },
 ];
 
 const CARDS = [
