@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 const STATS = [
   { num: "0", lbl: "bytes of audio recorded, ever" },
   { num: "4", lbl: "dry-contact channels, zero prep" },
-  { num: "211", lbl: "tests in CI — green" },
+  { num: "218", lbl: "tests in CI — green" },
   { num: "SHA-256", lbl: "hash-chained audit on every write" },
 ];
 
@@ -57,7 +57,7 @@ export default function Landing() {
                 Request access
               </Link>
               <Link href="/product" className="btn ghost">
-                See the proof of decode
+                How proof works
               </Link>
             </div>
             <figure className="hero-trace" aria-label="One committed decode window">
@@ -79,8 +79,8 @@ export default function Landing() {
             ))}
           </div>
           <p className="band-note">
-            from the seeded demo session — recompute it yourself via{" "}
-            <code>GET /v1/audit</code>
+            every number above is checkable — tests run in CI, the chain
+            recomputes via <code>GET /v1/audit</code>
           </p>
         </section>
 
