@@ -3,6 +3,8 @@
 All notable changes to `subvocal` are documented in this file.
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-31
 ### Added
 - Console rework — the field console is now a working product, not a staged demo: tenant/wearer/device selects populate from the API (new `/api/devices` BFF route), reconcile on refresh, and reset on tenant switch — the `demo-*` hardcoded defaults are gone, replaced by an honest unprovisioned state pointing at `partner_kit.sh`. Staged decode is a real editor (editable hypothesis rows, lexicon select, `model_version`, `result_tag`); `decode.fixture.json` is now an optional prefill whose transcripts were corrected to baseline-lexicon commands (staged decodes reach `lexicon_coverage: 1.0` instead of 0). Close offers synthetic N-window capture (hashed client-side, labeled) or pasted `SignalRef` JSON with validation. Loading/upstream-error/empty are distinct states with per-endpoint retry; event log carries ok/warn/err levels; share tokens persist via `sessionStorage`; open is disabled while capturing.
 - Toolchain refresh — Next 15 → 16.5.3 (Turbopack; `turbopack.root` pinned in `next.config.ts`, required `tsconfig`/`next-env.d.ts` updates applied), TypeScript 5.9 → 7.1.2 (native compiler — `tsc --noEmit` and `next build` both green), pytest 8 → 9.2, mypy 1.11 → 2.5, ruff floor → 0.17.8, @types/node 22 → 26, actions/{checkout,setup-node,setup-python} → v7, setuptools → 84.2.1, psycopg → 3.3.11. Entire dependabot backlog cleared.
