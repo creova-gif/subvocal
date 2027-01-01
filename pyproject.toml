@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "subvocal"
-version = "0.1.0"
+version = "0.2.0"
 description = "Subvocal — Ultra-Low-Power Silent-Speech EMG Wearable Interface"
 readme = "README.md"
 requires-python = ">=3.11"
